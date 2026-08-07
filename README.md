@@ -197,7 +197,7 @@ npm run dev
 
 **Nguyễn Quốc Duy**
 
-- Sinh viên năm 3 Công nghệ Thông tin
+- Sinh viên năm 4 Công nghệ Thông tin
 
 GitHub:
 https://github.com/QuocDuyNguyen
