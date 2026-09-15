@@ -13,13 +13,18 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Map;
+import java.util.LinkedHashMap;
+import java.util.ArrayList;
+import java.util.TreeMap;
 import java.util.regex.Pattern;
 
 /**
@@ -62,7 +67,15 @@ public class OrderController {
      * @return Đơn hàng vừa tạo thành công hoặc lỗi xác thực
      */
     @PostMapping
-    public ResponseEntity<?> createOrder(@RequestBody OrderRequest orderRequest, Authentication authentication) {
+    @Transactional
+    public ResponseEntity<?> createOrder(
+            @RequestBody OrderRequest orderRequest,
+            @RequestHeader(value = "Idempotency-Key", required = false) String checkoutKey,
+            Authentication authentication) {
+        if (checkoutKey == null || checkoutKey.isBlank() || checkoutKey.length() > 100) {
+            return ResponseEntity.badRequest().body(Map.of("error", "A valid Idempotency-Key is required"));
+        }
+
         if (orderRequest.getItems() == null || orderRequest.getItems().isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of("error", "Cart is empty"));
         }
@@ -71,44 +84,62 @@ public class OrderController {
             return ResponseEntity.badRequest().body(Map.of("error", "Shipping address is required"));
         }
 
-        boolean isMoMo = orderRequest.getPaymentMethod() != null && orderRequest.getPaymentMethod().toLowerCase().contains("momo");
-        if (!isMoMo && (orderRequest.getPaymentExpiry() == null || isCardExpired(orderRequest.getPaymentExpiry()))) {
+        boolean isCardPayment = orderRequest.getPaymentMethod() != null
+                && orderRequest.getPaymentMethod().toLowerCase().contains("card");
+        if (isCardPayment && (orderRequest.getPaymentExpiry() == null || isCardExpired(orderRequest.getPaymentExpiry()))) {
             return ResponseEntity.badRequest().body(Map.of("error", "This card has expired. Please use a card with a future expiry date."));
         }
 
         UserDetailsImpl userDetails = (UserDetailsImpl) authentication.getPrincipal();
-        User user = userRepository.findById(userDetails.getId()).orElse(null);
+        User user = userRepository.findByIdForUpdate(userDetails.getId()).orElse(null);
 
         if (user == null) {
             return ResponseEntity.badRequest().body(Map.of("error", "User not found"));
         }
 
+        Order existingOrder = orderRepository.findByUserIdAndCheckoutKey(user.getId(), checkoutKey.trim()).orElse(null);
+        if (existingOrder != null) {
+            return ResponseEntity.ok(Map.of(
+                "order_id", existingOrder.getId(),
+                "status", existingOrder.getStatus(),
+                "duplicate", true
+            ));
+        }
+
         Order order = new Order();
         order.setUser(user);
+        order.setCheckoutKey(checkoutKey.trim());
         order.setShippingAddress(orderRequest.getShippingAddress());
         order.setPaymentMethod(orderRequest.getPaymentMethod());
         order.setPaymentExpiry(orderRequest.getPaymentExpiry());
         order.setStatus("pending");
 
-        BigDecimal totalAmount = BigDecimal.ZERO;
+        Map<Long, Integer> requestedQuantities = new TreeMap<>();
 
         for (OrderRequest.OrderItemRequest itemReq : orderRequest.getItems()) {
             if (itemReq.getProductId() == null || itemReq.getQuantity() == null || itemReq.getQuantity() <= 0) {
                 return ResponseEntity.badRequest().body(Map.of("error", "Invalid order item"));
             }
 
-            Product product = productRepository.findById(itemReq.getProductId()).orElse(null);
+            requestedQuantities.merge(itemReq.getProductId(), itemReq.getQuantity(), Integer::sum);
+        }
+
+        Map<Long, Product> products = new LinkedHashMap<>();
+        for (Map.Entry<Long, Integer> request : requestedQuantities.entrySet()) {
+            Product product = productRepository.findByIdForUpdate(request.getKey()).orElse(null);
             if (product == null) {
-                return ResponseEntity.badRequest().body(Map.of("error", "Product not found: " + itemReq.getProductId()));
+                return ResponseEntity.badRequest().body(Map.of("error", "Product not found: " + request.getKey()));
             }
 
-            if (product.getStockQuantity() < itemReq.getQuantity()) {
+            if (product.getStockQuantity() < request.getValue()) {
                 return ResponseEntity.badRequest().body(Map.of("error", "Not enough stock for product: " + product.getName()));
             }
-            
-            // Trừ tồn kho và lưu lại
-            product.setStockQuantity(product.getStockQuantity() - itemReq.getQuantity());
-            productRepository.save(product);
+            products.put(request.getKey(), product);
+        }
+
+        BigDecimal totalAmount = BigDecimal.ZERO;
+        for (OrderRequest.OrderItemRequest itemReq : orderRequest.getItems()) {
+            Product product = products.get(itemReq.getProductId());
 
             OrderItem item = new OrderItem();
             item.setOrder(order);
@@ -120,10 +151,59 @@ public class OrderController {
             totalAmount = totalAmount.add(product.getPrice().multiply(new BigDecimal(itemReq.getQuantity())));
         }
 
+        requestedQuantities.forEach((productId, quantity) -> {
+            Product product = products.get(productId);
+            product.setStockQuantity(product.getStockQuantity() - quantity);
+        });
+
+        BigDecimal shippingFee = totalAmount.compareTo(new BigDecimal("10.00")) > 0 ? BigDecimal.ZERO : new BigDecimal("0.95");
+        totalAmount = totalAmount.add(shippingFee).setScale(2, RoundingMode.HALF_UP);
         order.setTotalAmount(totalAmount);
         orderRepository.save(order);
 
-        return ResponseEntity.ok(order);
+        return ResponseEntity.ok(Map.of(
+            "order_id", order.getId(),
+            "status", order.getStatus(),
+            "duplicate", false
+        ));
+    }
+
+    @GetMapping("/{id}")
+    @Transactional(readOnly = true)
+    public ResponseEntity<?> getOrderDetail(@PathVariable Long id, Authentication authentication) {
+        UserDetailsImpl userDetails = (UserDetailsImpl) authentication.getPrincipal();
+        return orderRepository.findByIdAndUserId(id, userDetails.getId())
+                .<ResponseEntity<?>>map(order -> ResponseEntity.ok(toOrderDetail(order)))
+                .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    private Map<String, Object> toOrderDetail(Order order) {
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (OrderItem item : order.getItems()) {
+            Product product = item.getProduct();
+            Map<String, Object> itemData = new LinkedHashMap<>();
+            itemData.put("id", item.getId());
+            itemData.put("quantity", item.getQuantity());
+            itemData.put("unit_price", item.getUnitPrice());
+            Map<String, Object> productData = new LinkedHashMap<>();
+            productData.put("id", product.getId());
+            productData.put("name", product.getName());
+            productData.put("image_url", product.getImageUrl());
+            productData.put("category_name", product.getCategoryName());
+            itemData.put("product", productData);
+            items.add(itemData);
+        }
+
+        Map<String, Object> detail = new LinkedHashMap<>();
+        detail.put("id", order.getId());
+        detail.put("status", order.getStatus());
+        detail.put("total_amount", order.getTotalAmount());
+        detail.put("shipping_address", order.getShippingAddress());
+        detail.put("payment_method", order.getPaymentMethod());
+        detail.put("payment_expiry", order.getPaymentExpiry());
+        detail.put("created_at", order.getCreatedAt());
+        detail.put("items", items);
+        return detail;
     }
 
     /**

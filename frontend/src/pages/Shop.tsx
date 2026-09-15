@@ -14,6 +14,9 @@ export default function Shop() {
   const [searchQuery, setSearchQuery] = useState(searchParam);
   const [wishlistIds, setWishlistIds] = useState<number[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
+  const [showFilters, setShowFilters] = useState(false);
+  const [inStockOnly, setInStockOnly] = useState(false);
+  const [sortBy, setSortBy] = useState<'price-asc' | 'price-desc' | 'rating' | 'category'>('price-asc');
   const ITEMS_PER_PAGE = 12;
 
   useEffect(() => {
@@ -36,8 +39,22 @@ export default function Shop() {
       });
   }, [activeCategory, searchQuery]);
 
-  const totalPages = Math.max(1, Math.ceil(products.length / ITEMS_PER_PAGE));
-  const paginatedProducts = products.slice(
+  const filteredProducts = products
+    .filter(product => !inStockOnly || Number(product.stock_quantity) > 0)
+    .sort((a, b) => {
+      if (sortBy === 'price-asc') return Number(a.price) - Number(b.price);
+      if (sortBy === 'price-desc') return Number(b.price) - Number(a.price);
+      if (sortBy === 'rating') return Number(b.rating || 0) - Number(a.rating || 0);
+      if (sortBy === 'category') {
+        const categoryA = String(a.category_name || a.category?.name || '');
+        const categoryB = String(b.category_name || b.category?.name || '');
+        return categoryA.localeCompare(categoryB, 'vi');
+      }
+      return 0;
+    });
+
+  const totalPages = Math.max(1, Math.ceil(filteredProducts.length / ITEMS_PER_PAGE));
+  const paginatedProducts = filteredProducts.slice(
     (currentPage - 1) * ITEMS_PER_PAGE,
     currentPage * ITEMS_PER_PAGE
   );
@@ -74,6 +91,15 @@ export default function Shop() {
     setSearchParams(newParams);
   };
 
+  const clearAllFilters = () => {
+    setInStockOnly(false);
+    setSortBy('price-asc');
+    setActiveCategory('All');
+    setSearchQuery('');
+    setCurrentPage(1);
+    setSearchParams({});
+  };
+
   useEffect(() => {
     fetch('/api/categories').then(res => res.json()).then(data => setDbCategories(data));
   }, []);
@@ -103,6 +129,7 @@ export default function Shop() {
 
     if (res.ok) {
       setWishlistIds(prev => alreadySaved ? prev.filter(id => id !== productId) : [...prev, productId]);
+      window.dispatchEvent(new Event('wishlist-updated'));
     }
   };
 
@@ -129,11 +156,23 @@ export default function Shop() {
               className="w-full pl-10 pr-4 py-3 rounded-full bg-white border border-outline-variant/10 focus:ring-2 focus:ring-primary/20 transition-all"
             />
           </div>
-          <button className="px-6 py-3 bg-white border border-outline-variant/10 rounded-full font-bold flex items-center gap-2 hover:bg-surface transition-all">
+          <button onClick={() => setShowFilters(value => !value)} className={`px-6 py-3 border rounded-full font-bold flex items-center gap-2 transition-all ${showFilters || inStockOnly || sortBy !== 'price-asc' ? 'bg-primary text-on-primary border-primary' : 'bg-white border-outline-variant/10 hover:bg-surface'}`}>
             <Filter className="w-4 h-4" /> Filter
           </button>
         </div>
       </div>
+
+      {showFilters && (
+        <div className="mb-10 p-6 bg-white border border-outline-variant/10 rounded-3xl shadow-lg shadow-primary/5 grid grid-cols-1 md:grid-cols-3 gap-6 items-end">
+          <label className="flex items-center gap-3 min-h-12 cursor-pointer font-bold text-sm"><input type="checkbox" checked={inStockOnly} onChange={event => { setInStockOnly(event.target.checked); setCurrentPage(1); }} className="w-4 h-4 accent-primary" /> In-stock products only</label>
+          <label className="space-y-2 text-xs font-bold uppercase tracking-widest text-primary">Sort by
+            <select value={sortBy} onChange={event => { setSortBy(event.target.value as typeof sortBy); setCurrentPage(1); }} className="block w-full mt-2 px-4 py-3 rounded-xl bg-surface border border-outline-variant/10 text-on-surface normal-case tracking-normal font-medium">
+              <option value="price-asc">Price: Low to High</option><option value="price-desc">Price: High to Low</option><option value="rating">Highest Rated</option><option value="category">Category A–Z</option>
+            </select>
+          </label>
+          <button onClick={clearAllFilters} className="py-3 rounded-xl border border-outline-variant/20 font-bold text-sm hover:bg-surface">Clear Filters</button>
+        </div>
+      )}
 
       {/* Categories */}
       <div className="flex flex-wrap gap-3 mb-12">
@@ -197,11 +236,11 @@ export default function Shop() {
         ))}
       </div>
 
-      {products.length === 0 && (
+      {filteredProducts.length === 0 && (
         <div className="py-24 text-center">
           <p className="text-on-surface-variant text-lg">No products found matching your criteria.</p>
           <button 
-            onClick={() => {setActiveCategory('All'); setSearchQuery('');}}
+            onClick={clearAllFilters}
             className="mt-4 text-primary font-bold hover:underline"
           >
             Clear all filters

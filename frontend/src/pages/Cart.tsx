@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 
 export default function Cart() {
-  const { cartItems, updateQuantity, removeFromCart, subtotal, tax, shipping, total } = useCart();
+  const { cartItems, updateQuantity, removeFromCart, subtotal, shipping, total } = useCart();
 
   return (
     <div className="pt-32 pb-24 max-w-7xl mx-auto px-8">
@@ -16,7 +16,7 @@ export default function Cart() {
           {cartItems.map((item) => (
             <motion.div 
               layout
-              key={item.id} 
+              key={item.id}
               className="flex gap-8 p-6 bg-white rounded-3xl border border-outline-variant/10"
             >
               <div className="w-32 h-32 rounded-2xl overflow-hidden bg-surface">
@@ -34,7 +34,11 @@ export default function Cart() {
                   <div className="flex items-center border border-outline-variant rounded-full px-3 py-1">
                     <button onClick={() => updateQuantity(item.id, Math.max(1, item.quantity - 1))} className="p-1 hover:text-primary"><Minus className="w-4 h-4" /></button>
                     <span className="w-10 text-center font-bold text-sm">{item.quantity}</span>
-                    <button onClick={() => updateQuantity(item.id, item.quantity + 1)} className="p-1 hover:text-primary"><Plus className="w-4 h-4" /></button>
+                    <button
+                      onClick={() => updateQuantity(item.id, item.quantity + 1)}
+                      disabled={item.stock_quantity !== undefined && cartItems.filter(cartItem => cartItem.id === item.id).reduce((sum, cartItem) => sum + cartItem.quantity, 0) >= item.stock_quantity}
+                      className="p-1 hover:text-primary disabled:opacity-40 disabled:cursor-not-allowed"
+                    ><Plus className="w-4 h-4" /></button>
                   </div>
                   <button onClick={() => removeFromCart(item.id)} className="text-on-surface-variant hover:text-tertiary transition-colors flex items-center gap-2 text-sm font-bold">
                     <Trash2 className="w-4 h-4" /> Remove
@@ -49,8 +53,8 @@ export default function Cart() {
               <Truck className="w-6 h-6" />
             </div>
             <div>
-              <p className="font-bold text-secondary">You've unlocked Free Shipping!</p>
-              <p className="text-sm text-secondary/70">Studio orders over $100 qualify for complimentary archival shipping.</p>
+              <p className="font-bold text-secondary">{subtotal > 10 ? "You've unlocked free shipping!" : 'Free shipping on orders over $10'}</p>
+              <p className="text-sm text-secondary/70">{subtotal > 10 ? 'Shipping for this order is $0.' : 'Orders of $10 or less have a $0.95 shipping fee.'}</p>
             </div>
           </div>
         </div>
@@ -67,10 +71,6 @@ export default function Cart() {
               <div className="flex justify-between text-on-surface-variant">
                 <span>Shipping</span>
                 <span className="font-bold text-secondary">{shipping === 0 ? 'FREE' : `$${shipping.toFixed(2)}`}</span>
-              </div>
-              <div className="flex justify-between text-on-surface-variant">
-                <span>Estimated Tax</span>
-                <span className="font-bold text-on-surface">${tax.toFixed(2)}</span>
               </div>
               <div className="pt-4 border-t border-outline-variant/10 flex justify-between items-end">
                 <span className="text-xl font-bold">Total</span>

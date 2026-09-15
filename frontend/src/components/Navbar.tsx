@@ -11,7 +11,7 @@ export default function Navbar() {
   const [searchParams] = useSearchParams();
   const [wishlistCount, setWishlistCount] = useState(0);
   const [navSearch, setNavSearch] = useState(searchParams.get('search') || '');
-  const itemCount = cartItems.reduce((acc, item) => acc + item.quantity, 0);
+  const itemCount = new Set(cartItems.map(item => item.id)).size;
 
   useEffect(() => {
     setNavSearch(searchParams.get('search') || '');
@@ -27,16 +27,22 @@ export default function Navbar() {
   };
 
   useEffect(() => {
-    const token = localStorage.getItem('token');
-    if (!user || !token) {
-      setWishlistCount(0);
-      return;
-    }
+    const fetchWishlistCount = () => {
+      const token = localStorage.getItem('token');
+      if (!user || !token) {
+        setWishlistCount(0);
+        return;
+      }
 
-    fetch('/api/wishlists', { headers: { Authorization: `Bearer ${token}` } })
-      .then(res => res.ok ? res.json() : [])
-      .then(data => setWishlistCount(Array.isArray(data) ? data.length : 0))
-      .catch(() => setWishlistCount(0));
+      fetch('/api/wishlists', { headers: { Authorization: `Bearer ${token}` } })
+        .then(res => res.ok ? res.json() : [])
+        .then(data => setWishlistCount(Array.isArray(data) ? data.length : 0))
+        .catch(() => setWishlistCount(0));
+    };
+
+    fetchWishlistCount();
+    window.addEventListener('wishlist-updated', fetchWishlistCount);
+    return () => window.removeEventListener('wishlist-updated', fetchWishlistCount);
   }, [user]);
   return (
     <nav className="fixed top-0 left-0 right-0 z-50 bg-surface/80 backdrop-blur-md border-b border-outline-variant/10">
@@ -77,7 +83,7 @@ export default function Navbar() {
             </Link>
 
             {user && (
-              <Link to="/profile" className="relative p-2 hover:bg-surface rounded-full transition-colors text-on-surface hover:text-primary" title="Wishlist">
+              <Link to="/wishlists" className="relative p-2 hover:bg-surface rounded-full transition-colors text-on-surface hover:text-primary" title="Wishlist">
                 <Heart className="w-5 h-5" />
                 {wishlistCount > 0 && (
                   <span className="absolute top-0 right-0 w-4 h-4 bg-tertiary text-on-primary text-[10px] font-bold flex items-center justify-center rounded-full">

@@ -9,7 +9,18 @@ export default function Home() {
 
   useEffect(() => {
     fetch('/api/categories').then(res => res.json()).then(data => setCategories(data));
-    fetch('/api/products').then(res => res.json()).then(data => setEssentials(data));
+    fetch('/api/products')
+      .then(res => res.json())
+      .then(data => {
+        const studioTools = Array.isArray(data)
+          ? data.filter(product => String(product.category_name || product.category?.name || '').toLowerCase().includes('tools'))
+          : [];
+        setEssentials(
+          studioTools
+            .sort((a, b) => Number(b.rating || 0) - Number(a.rating || 0))
+            .slice(0, 8)
+        );
+      });
   }, []);
   return (
     <div className="pt-20">
@@ -22,7 +33,7 @@ export default function Home() {
             className="w-full h-full object-cover scale-105"
             referrerPolicy="no-referrer"
           />
-          <div className="absolute inset-0 bg-gradient-to-r from-white via-white/40 to-transparent" />
+          <div className="absolute inset-0 bg-gradient-to-r from-white via-white/75 to-transparent" />
         </div>
 
         <div className="relative z-10 max-w-7xl mx-auto px-8 w-full">
@@ -30,14 +41,14 @@ export default function Home() {
             initial={{ opacity: 0, x: -30 }}
             animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.8, ease: "easeOut" }}
-            className="max-w-2xl"
+            className="max-w-3xl"
           >
             <span className="inline-block px-4 py-1.5 rounded-full bg-primary/10 text-primary text-xs font-bold uppercase tracking-widest mb-6">
               Spring Collection 2024
             </span>
-            <h1 className="text-7xl font-bold text-[#1A237E] mb-8 leading-[1.1]">
+            <h1 className="text-5xl md:text-6xl lg:text-7xl font-bold text-[#1A237E] mb-8 leading-[1.12]">
               The Art of <br />
-              <span className="editorial-gradient italic">Thoughtful Writing</span>
+              <span className="editorial-gradient italic inline-block pr-4 pb-2">Thoughtful Writing</span>
             </h1>
             <p className="text-xl text-on-surface-variant mb-10 leading-relaxed max-w-lg">
               Curating archival-grade tools for the modern studio. Elevate your daily rituals with our handcrafted stationery.
@@ -68,7 +79,7 @@ export default function Home() {
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
           {categories.map((cat, idx) => (
-            <Link key={cat.name} to={`/shop?category=${encodeURIComponent(cat.name)}`} className="block">
+            <Link key={cat.name} onClick={() => window.scrollTo({ top: 0, behavior: 'auto' })} to={`/shop?category=${encodeURIComponent(cat.name)}`} className="block">
               <motion.div
                 whileHover={{ y: -10 }}
                 className="relative group cursor-pointer overflow-hidden rounded-3xl aspect-[4/5]"
@@ -108,16 +119,16 @@ export default function Home() {
                     className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                     referrerPolicy="no-referrer"
                   />
-                  <button className="absolute bottom-4 right-4 w-10 h-10 bg-white rounded-full flex items-center justify-center shadow-lg opacity-0 translate-y-4 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-300">
+                  <span className="absolute bottom-4 right-4 w-10 h-10 bg-white rounded-full flex items-center justify-center shadow-lg opacity-0 translate-y-4 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-300">
                     <ArrowRight className="w-5 h-5 text-primary" />
-                  </button>
+                  </span>
                 </div>
                 <div className="space-y-1">
                   <div className="flex justify-between items-start">
                     <p className="text-xs font-bold text-primary uppercase tracking-widest">{item.category_name}</p>
                     <div className="flex items-center gap-1 text-tertiary">
                       <Star className="w-3 h-3 fill-current" />
-                      <span className="text-[10px] font-bold">4.9</span>
+                      <span className="text-[10px] font-bold">{Number(item.rating || 0).toFixed(1)}</span>
                     </div>
                   </div>
                   <h3 className="font-bold text-lg group-hover:text-primary transition-colors">{item.name}</h3>

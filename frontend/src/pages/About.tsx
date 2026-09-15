@@ -8,12 +8,12 @@ export default function About() {
         <motion.div
           initial={{ opacity: 0, x: -30 }}
           animate={{ opacity: 1, x: 0 }}
-          className="space-y-8"
+          className="relative z-10 min-w-0 space-y-8"
         >
           <span className="text-xs font-bold uppercase tracking-widest text-primary">Our Story</span>
-          <h1 className="text-6xl font-bold text-[#1A237E] leading-tight">
+          <h1 className="text-5xl xl:text-6xl font-bold text-[#1A237E] leading-tight">
             Crafting the <br />
-            <span className="editorial-gradient italic">Tactile Digital</span>
+            <span className="editorial-gradient italic inline-block pr-4 pb-2">Tactile Digital</span>
           </h1>
           <p className="text-xl text-on-surface-variant leading-relaxed">
             Stilo Stationery was born from a simple observation: in an increasingly digital world, the physical act of writing remains the most powerful way to connect with our thoughts.
@@ -25,7 +25,7 @@ export default function About() {
         <motion.div
           initial={{ opacity: 0, scale: 0.95 }}
           animate={{ opacity: 1, scale: 1 }}
-          className="aspect-[4/5] rounded-[3rem] overflow-hidden shadow-2xl"
+          className="relative z-0 aspect-[4/5] rounded-[3rem] overflow-hidden shadow-2xl"
         >
           <img
             src="https://images.unsplash.com/photo-1456735190827-d1262f71b8a3?auto=format&fit=crop&q=80&w=1200"
@@ -70,7 +70,7 @@ export default function About() {
           </span>
           <h2 className="text-4xl lg:text-5xl font-bold text-[#1A237E] tracking-tight">
             Ghé Thăm Không Gian <br />
-            <span className="editorial-gradient italic">Trải Nghiệm Trực Tiếp</span>
+            <span className="editorial-gradient italic inline-block px-3 pb-2">Trải Nghiệm Trực Tiếp</span>
           </h2>
           <p className="text-on-surface-variant text-base leading-relaxed">
             Hãy đến trực tiếp Showroom The Atelier để chạm tay vào từng chất liệu giấy cao cấp, thử nghiệm các dòng bút viết tay nghệ thuật và tận hưởng không gian thư giãn dành riêng cho bạn.

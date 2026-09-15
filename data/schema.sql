@@ -51,7 +51,7 @@ CREATE TABLE IF NOT EXISTS order_items (
 
 -- Insert Sample Data
 INSERT INTO categories (name, description, image_url) VALUES 
-('Archival Paper', 'Premium paper for long-lasting writing', 'https://images.unsplash.com/photo-1586075010633-2442dc3d6307?auto=format&fit=crop&q=80&w=800'),
+('Archival Paper', 'Premium paper for long-lasting writing', 'https://images.unsplash.com/photo-1457369804613-52c61a468e7d?auto=format&fit=crop&q=80&w=800'),
 ('Fine Writing', 'Exceptional fountain pens and ink', 'https://images.unsplash.com/photo-1583485088034-697b5bc54ccd?auto=format&fit=crop&q=80&w=800'),
 ('Studio Tools', 'Essentials for the modern studio', 'https://images.unsplash.com/photo-1516962215378-7fa2e137ae93?auto=format&fit=crop&q=80&w=800');
 

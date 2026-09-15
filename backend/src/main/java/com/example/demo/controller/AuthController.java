@@ -17,6 +17,9 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
+import java.time.LocalDateTime;
+import java.util.Map;
+import java.util.UUID;
 
 /**
  * Controller xử lý các chức năng xác thực (Authentication).
@@ -94,6 +97,43 @@ public class AuthController {
                                                                          user.getEmail(), 
                                                                          user.getFullName(),
                                                                          user.getRole())));
+    }
+
+    @lombok.Data
+    public static class ForgotPasswordRequest { private String email; }
+
+    @lombok.Data
+    public static class ResetPasswordRequest { private String token; private String password; }
+
+    @PostMapping("/forgot-password")
+    public ResponseEntity<?> forgotPassword(@RequestBody ForgotPasswordRequest request) {
+        if (request.getEmail() == null || request.getEmail().isBlank()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Email is required"));
+        }
+        User user = userRepository.findByEmail(request.getEmail().trim()).orElse(null);
+        if (user == null) return ResponseEntity.ok(Map.of("message", "If this email exists, a reset link has been sent."));
+
+        String token = UUID.randomUUID().toString();
+        user.setResetPasswordToken(token);
+        user.setResetPasswordExpiresAt(LocalDateTime.now().plusMinutes(15));
+        userRepository.save(user);
+        return ResponseEntity.ok(Map.of("message", "Reset link created.", "reset_token", token));
+    }
+
+    @PostMapping("/reset-password")
+    public ResponseEntity<?> resetPassword(@RequestBody ResetPasswordRequest request) {
+        if (request.getToken() == null || request.getPassword() == null || request.getPassword().length() < 6) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Token and a password of at least 6 characters are required."));
+        }
+        User user = userRepository.findByResetPasswordToken(request.getToken()).orElse(null);
+        if (user == null || user.getResetPasswordExpiresAt() == null || user.getResetPasswordExpiresAt().isBefore(LocalDateTime.now())) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Reset link is invalid or has expired."));
+        }
+        user.setPasswordHash(encoder.encode(request.getPassword()));
+        user.setResetPasswordToken(null);
+        user.setResetPasswordExpiresAt(null);
+        userRepository.save(user);
+        return ResponseEntity.ok(new MessageResponse("Password reset successfully."));
     }
     
     /**

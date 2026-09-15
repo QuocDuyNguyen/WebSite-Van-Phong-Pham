@@ -5,6 +5,31 @@ import { Star, ShoppingBag, Heart, ShieldCheck, Truck, RotateCcw, ChevronRight }
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 
+function getOptionsForProduct(product: any) {
+  if (!product) return [];
+  const category = (product.category_name || product.category?.name || '').toLowerCase();
+  const name = (product.name || '').toLowerCase();
+  if (category.includes('paper') || category.includes('sketch') || name.includes('series') || name.includes('book')) {
+    return [
+      { name: 'Natural Vellum', hex: '#f5f5dc' },
+      { name: 'Blush Linen', hex: '#f8bbd0' },
+      { name: 'Charcoal Grey', hex: '#2f3336' },
+      { name: 'Deep Navy', hex: '#1A237E' },
+    ];
+  }
+  if (category.includes('pen') || category.includes('writing') || name.includes('pen')) {
+    return [
+      { name: 'Polished Brass', hex: '#d4af37' },
+      { name: 'Matte Black', hex: '#1c1c1c' },
+      { name: 'Sterling Silver', hex: '#c0c0c0' },
+    ];
+  }
+  return [
+    { name: 'Standard Edition', hex: '#1A237E' },
+    { name: 'Studio Dark', hex: '#2f3336' }
+  ];
+}
+
 export default function ProductDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -14,11 +39,24 @@ export default function ProductDetail() {
   const [selectedOption, setSelectedOption] = useState<string>('');
   const [quantity, setQuantity] = useState(1);
   const [isInWishlist, setIsInWishlist] = useState(false);
-  const { addToCart } = useCart();
+  const [relatedProducts, setRelatedProducts] = useState<any[]>([]);
+  const { addToCart, cartItems } = useCart();
 
   useEffect(() => {
-    fetch(`/api/products/${id}`)
-      .then(res => res.json())
+    const controller = new AbortController();
+    setProduct(null);
+    setActiveImage('');
+    setSelectedOption('');
+    setQuantity(1);
+    setIsInWishlist(false);
+    setRelatedProducts([]);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+
+    fetch(`/api/products/${id}`, { signal: controller.signal })
+      .then(res => {
+        if (!res.ok) throw new Error('Product not found');
+        return res.json();
+      })
       .then(data => {
         setProduct(data);
         if (data?.image_url) {
@@ -28,21 +66,32 @@ export default function ProductDetail() {
         if (opts && opts.length > 0) {
           setSelectedOption(opts[0].name);
         }
-      });
+        const category = data.category_name || data.category?.name;
+        if (category) {
+          fetch(`/api/products?category=${encodeURIComponent(category)}`, { signal: controller.signal })
+            .then(response => response.ok ? response.json() : [])
+            .then(items => setRelatedProducts(Array.isArray(items) ? items.filter((item: any) => item.id !== data.id).slice(0, 4) : []))
+            .catch(error => { if (error.name !== 'AbortError') setRelatedProducts([]); });
+        } else {
+          setRelatedProducts([]);
+        }
+      })
+      .catch(error => { if (error.name !== 'AbortError') setProduct(null); });
     
-    // Check if in wishlist
     const token = localStorage.getItem('token');
     if (token) {
       fetch('/api/wishlists', {
-        headers: { 'Authorization': `Bearer ${token}` }
+        headers: { 'Authorization': `Bearer ${token}` },
+        signal: controller.signal
       })
-      .then(res => res.json())
+      .then(res => res.ok ? res.json() : [])
       .then(data => {
-        if (Array.isArray(data) && data.some((p: any) => p.id === Number(id))) {
-          setIsInWishlist(true);
-        }
-      });
+        setIsInWishlist(Array.isArray(data) && data.some((p: any) => p.id === Number(id)));
+      })
+      .catch(() => {});
     }
+
+    return () => controller.abort();
   }, [id]);
 
   const toggleWishlist = async () => {
@@ -61,6 +110,7 @@ export default function ProductDetail() {
       });
       if (res.ok) {
         setIsInWishlist(!isInWishlist);
+        window.dispatchEvent(new Event('wishlist-updated'));
       }
     } catch (error) {
       console.error(error);
@@ -69,32 +119,10 @@ export default function ProductDetail() {
 
   if (!product) return <div className="pt-32 pb-24 text-center text-lg font-bold text-on-surface-variant">Loading product details...</div>;
 
-  const getOptionsForProduct = (p: any) => {
-    if (!p) return [];
-    const cat = (p.category_name || p.category?.name || '').toLowerCase();
-    const name = (p.name || '').toLowerCase();
-    if (cat.includes('paper') || cat.includes('sketch') || name.includes('series') || name.includes('book')) {
-      return [
-        { name: 'Natural Vellum', hex: '#f5f5dc' },
-        { name: 'Blush Linen', hex: '#f8bbd0' },
-        { name: 'Charcoal Grey', hex: '#2f3336' },
-        { name: 'Deep Navy', hex: '#1A237E' },
-      ];
-    } else if (cat.includes('pen') || cat.includes('writing') || name.includes('pen')) {
-      return [
-        { name: 'Polished Brass', hex: '#d4af37' },
-        { name: 'Matte Black', hex: '#1c1c1c' },
-        { name: 'Sterling Silver', hex: '#c0c0c0' },
-      ];
-    }
-    return [
-      { name: 'Standard Edition', hex: '#1A237E' },
-      { name: 'Studio Dark', hex: '#2f3336' }
-    ];
-  };
-
   const options = getOptionsForProduct(product);
   const stock = product.stock_quantity !== undefined ? Number(product.stock_quantity) : 0;
+  const reservedInCart = cartItems.filter(item => item.id === product.id).reduce((sum, item) => sum + item.quantity, 0);
+  const availableStock = Math.max(0, stock - reservedInCart);
   const ratingVal = product.rating ? Number(product.rating) : 4.9;
   const categoryTitle = product.category_name || product.category?.name || 'Collection';
 
@@ -195,24 +223,26 @@ export default function ProductDetail() {
                   <input
                     type="number"
                     min="1"
-                    max={stock > 0 ? stock : 1}
+                    max={availableStock > 0 ? availableStock : 1}
                     value={quantity}
+                    disabled={availableStock === 0}
                     onChange={(e) => {
-                      const val = Math.max(1, Math.min(stock > 0 ? stock : 1, Number(e.target.value) || 1));
+                      const val = Math.max(1, Math.min(availableStock > 0 ? availableStock : 1, Number(e.target.value) || 1));
                       setQuantity(val);
                     }}
                     className="w-14 text-center font-bold bg-transparent outline-none"
                   />
                   <button 
                     type="button"
-                    onClick={() => setQuantity(stock > 0 ? Math.min(stock, quantity + 1) : 1)} 
-                    className="w-8 h-8 flex items-center justify-center hover:text-primary font-bold text-lg"
+                    onClick={() => setQuantity(availableStock > 0 ? Math.min(availableStock, quantity + 1) : 1)}
+                    disabled={availableStock === 0 || quantity >= availableStock}
+                    className="w-8 h-8 flex items-center justify-center hover:text-primary font-bold text-lg disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     +
                   </button>
                 </div>
-                <p className={`text-xs font-medium ${stock > 0 ? 'text-on-surface-variant' : 'text-red-600 font-bold'}`}>
-                  {stock > 0 ? `Only ${stock} left in stock` : 'Out of stock'}
+                <p className={`text-xs font-medium ${availableStock > 0 ? 'text-on-surface-variant' : 'text-red-600 font-bold uppercase tracking-wider'}`}>
+                  {availableStock > 0 ? `Only ${availableStock} left in stock` : 'Out of stock'}
                 </p>
               </div>
             </div>
@@ -228,29 +258,31 @@ export default function ProductDetail() {
                   navigate('/login');
                   return;
                 }
-                if (stock <= 0) {
-                  alert('Sản phẩm hiện đang tạm hết hàng!');
-                  return;
-                }
-                addToCart({
+                const added = addToCart({
                   id: product.id,
                   name: product.name,
                   price: parseFloat(product.price),
                   image_url: product.image_url,
                   category_name: categoryTitle,
                   quantity: quantity,
-                  color: selectedOption
+                  color: selectedOption,
+                  stock_quantity: stock
                 });
-                alert('Đã thêm sản phẩm vào giỏ hàng thành công!');
+                if (added) {
+                  setQuantity(1);
+                  alert('Đã thêm sản phẩm vào giỏ hàng thành công!');
+                } else {
+                  alert('Số lượng sản phẩm trong giỏ đã đạt giới hạn tồn kho.');
+                }
               }}
-              disabled={stock <= 0}
+              disabled={availableStock <= 0}
               className={`flex-1 py-5 rounded-full font-bold flex items-center justify-center gap-3 transition-all shadow-lg ${
-                stock > 0
+                availableStock > 0
                   ? 'bg-primary text-on-primary hover:bg-primary-dim hover:scale-[1.02] active:scale-95 shadow-primary/20'
                   : 'bg-gray-300 text-gray-500 cursor-not-allowed shadow-none'
               }`}
             >
-              <ShoppingBag className="w-5 h-5" /> {stock > 0 ? 'Add to Bag' : 'Out of Stock'}
+              <ShoppingBag className="w-5 h-5" /> {availableStock > 0 ? 'Add to Bag' : 'Out of Stock'}
             </button>
             <button 
               type="button"
@@ -265,7 +297,7 @@ export default function ProductDetail() {
           <div className="grid grid-cols-3 gap-4 py-8 border-y border-outline-variant/10">
             <div className="flex flex-col items-center text-center gap-2">
               <Truck className="w-5 h-5 text-primary" />
-              <p className="text-[10px] font-bold uppercase tracking-tighter">Free Shipping</p>
+              <p className="text-[10px] font-bold uppercase tracking-tighter">Free Ship Over $10</p>
             </div>
             <div className="flex flex-col items-center text-center gap-2">
               <RotateCcw className="w-5 h-5 text-primary" />
@@ -278,6 +310,36 @@ export default function ProductDetail() {
           </div>
         </div>
       </div>
+
+      {relatedProducts.length > 0 && (
+        <section className="mt-24 pt-16 border-t border-outline-variant/10">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
+            <div>
+              <h2 className="text-4xl font-bold text-[#1A237E]">Recommend</h2>
+            </div>
+            <Link onClick={() => window.scrollTo({ top: 0, behavior: 'auto' })} to={`/shop?category=${encodeURIComponent(categoryTitle)}`} className="inline-flex items-center gap-2 text-sm font-bold text-primary hover:underline">
+              Discover All <ChevronRight className="w-4 h-4" />
+            </Link>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
+            {relatedProducts.map(item => {
+              const itemStock = Number(item.stock_quantity || 0);
+              return (
+                <Link key={item.id} to={`/product/${item.id}`} className="group block">
+                  <div className="relative aspect-square rounded-3xl overflow-hidden bg-white mb-4 border border-outline-variant/10">
+                    <img src={item.image_url} alt={item.name} className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105" referrerPolicy="no-referrer" />
+                    {itemStock <= 0 && <span className="absolute inset-x-4 bottom-4 py-2 rounded-full bg-white/90 backdrop-blur-md text-center text-xs font-bold uppercase tracking-wider text-red-600">Out of Stock</span>}
+                  </div>
+                  <div className="flex items-start justify-between gap-3">
+                    <div><h3 className="font-bold text-on-surface group-hover:text-primary transition-colors line-clamp-2">{item.name}</h3><p className="mt-1 font-bold text-primary">${Number(item.price).toFixed(2)}</p></div>
+                    <div className="flex items-center gap-1 text-tertiary shrink-0"><Star className="w-3.5 h-3.5 fill-current" /><span className="text-xs font-bold">{Number(item.rating || 0).toFixed(1)}</span></div>
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

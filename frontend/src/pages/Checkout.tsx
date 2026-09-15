@@ -24,7 +24,7 @@ export default function Checkout() {
   const [error, setError] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
 
-  const [paymentMethod, setPaymentMethod] = useState<'card' | 'momo'>('card');
+  const [paymentMethod, setPaymentMethod] = useState<'card' | 'momo' | 'cod'>('card');
   const [showMoMoModal, setShowMoMoModal] = useState(false);
   const [moMoOrderData, setMoMoOrderData] = useState<any>(null);
   const [momoCountdown, setMomoCountdown] = useState(899);
@@ -55,7 +55,7 @@ export default function Checkout() {
   };
 
   const validatePaymentInfo = () => {
-    if (paymentMethod === 'momo') {
+    if (paymentMethod !== 'card') {
       setError('');
       return true;
     }
@@ -105,7 +105,7 @@ export default function Checkout() {
       return;
     }
 
-    await submitFinalOrder('Card');
+    await submitFinalOrder(paymentMethod === 'cod' ? 'COD' : 'Card');
   };
 
   const submitFinalOrder = async (method: string) => {
@@ -119,24 +119,36 @@ export default function Checkout() {
         unit_price: item.price
       }));
       const shippingAddress = `${firstName} ${lastName}, ${address}, ${city}, ${postalCode}`;
+      const checkoutKeyStorage = `checkoutKey:${user?.id}`;
+      let checkoutKey = sessionStorage.getItem(checkoutKeyStorage);
+      if (!checkoutKey) {
+        checkoutKey = crypto.randomUUID();
+        sessionStorage.setItem(checkoutKeyStorage, checkoutKey);
+      }
 
       const res = await fetch('/api/orders', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
+          'Authorization': `Bearer ${token}`,
+          'Idempotency-Key': checkoutKey
         },
         body: JSON.stringify({
           total_amount: total,
           shipping_address: shippingAddress,
-          payment_method: method === 'MoMo' ? 'Ví MoMo (QR Code Payment)' : maskCardNumber(cardNumber),
-          payment_expiry: method === 'MoMo' ? 'MoMo' : expiryDate.trim(),
+          payment_method: method === 'MoMo'
+            ? 'Ví MoMo (QR Code Payment)'
+            : method === 'COD'
+              ? 'Thanh toán khi nhận hàng (COD)'
+              : `Card - ${maskCardNumber(cardNumber)}`,
+          payment_expiry: method === 'Card' ? expiryDate.trim() : null,
           items
         })
       });
 
       const data = await res.json();
       if (res.ok) {
+        sessionStorage.removeItem(checkoutKeyStorage);
         clearCart();
         setShowMoMoModal(false);
         navigate('/profile');
@@ -265,6 +277,24 @@ export default function Checkout() {
                   </div>
                 </div>
 
+                <div
+                  onClick={() => setPaymentMethod('cod')}
+                  className={`p-6 rounded-3xl border-2 flex items-center justify-between cursor-pointer transition-all ${paymentMethod === 'cod' ? 'bg-secondary/5 border-secondary shadow-lg shadow-secondary/10' : 'bg-surface border-outline-variant/20 hover:bg-white'}`}
+                >
+                  <div className="flex items-center gap-4">
+                    <div className="w-11 h-11 rounded-2xl bg-secondary flex items-center justify-center text-white shadow-md shadow-secondary/30 shrink-0">
+                      <Truck className="w-6 h-6" />
+                    </div>
+                    <div>
+                      <p className="font-bold text-on-surface">Thanh toán khi nhận hàng (COD)</p>
+                      <p className="text-xs text-on-surface-variant mt-0.5">Thanh toán bằng tiền mặt khi đơn hàng được giao</p>
+                    </div>
+                  </div>
+                  <div className={`w-6 h-6 rounded-full border-2 flex items-center justify-center shrink-0 ${paymentMethod === 'cod' ? 'border-secondary' : 'border-outline-variant/40'}`}>
+                    {paymentMethod === 'cod' && <div className="w-3 h-3 rounded-full bg-secondary" />}
+                  </div>
+                </div>
+
                 {/* PayPal (Disabled) */}
                 <div className="p-6 bg-surface-container-low rounded-3xl border border-outline-variant/10 flex items-center justify-between opacity-60 cursor-not-allowed">
                   <div className="flex items-center gap-4">
@@ -356,6 +386,11 @@ export default function Checkout() {
                       <div className="flex items-center gap-2 text-[#AE2070] font-bold text-sm">
                         <span className="px-2.5 py-1 bg-[#AE2070] text-white rounded-lg text-xs font-black tracking-tight shadow-sm">MoMo</span>
                         <span>Ví MoMo (QR Code Payment) • Thanh toán nhanh</span>
+                      </div>
+                    ) : paymentMethod === 'cod' ? (
+                      <div className="flex items-center gap-2 text-secondary font-bold text-sm">
+                        <Truck className="w-4 h-4" />
+                        <span>Thanh toán khi nhận hàng (COD)</span>
                       </div>
                     ) : (
                       <p className="text-on-surface-variant text-sm">{maskCardNumber(cardNumber)} • Expires {expiryDate}</p>

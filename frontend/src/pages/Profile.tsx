@@ -220,7 +220,8 @@ export default function Profile() {
               <div className="space-y-4">
                 {orders.length === 0 && <p className="text-on-surface-variant">You have no recent orders.</p>}
                 {orders.map((order) => (
-                  <motion.div key={order.id} whileHover={{ x: 10 }} className="flex items-center justify-between p-6 bg-white rounded-3xl border border-outline-variant/10 cursor-pointer group">
+                  <Link key={order.id} to={`/orders/${order.id}`} className="block">
+                  <motion.div whileHover={{ x: 10 }} className="flex items-center justify-between p-6 bg-white rounded-3xl border border-outline-variant/10 cursor-pointer group">
                     <div className="flex items-center gap-6">
                       <div className="w-12 h-12 bg-surface rounded-2xl flex items-center justify-center">
                         <Package className="w-6 h-6 text-primary" />
@@ -228,7 +229,7 @@ export default function Profile() {
                       <div>
                         <h4 className="font-bold text-on-surface">Order #{order.id}</h4>
                         <p className="text-xs text-on-surface-variant">{new Date(order.created_at).toLocaleDateString()}</p>
-                        {order.payment_method && <p className="text-xs text-on-surface-variant">{order.payment_method} • Expires {order.payment_expiry}</p>}
+                        {order.payment_method && <p className="text-xs text-on-surface-variant">{order.payment_method}{order.payment_expiry ? ` • Expires ${order.payment_expiry}` : ''}</p>}
                       </div>
                     </div>
                     <div className="text-right">
@@ -238,6 +239,7 @@ export default function Profile() {
                       </span>
                     </div>
                   </motion.div>
+                  </Link>
                 ))}
               </div>
             </div>

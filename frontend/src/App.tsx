@@ -19,6 +19,21 @@ import Register from './pages/Register';
 import ProtectedRoute from './components/ProtectedRoute';
 import AdminRoute from './components/AdminRoute';
 import AdminDashboard from './pages/AdminDashboard';
+import OrderDetail from './pages/OrderDetail';
+import Wishlist from './pages/Wishlist';
+import ForgotPassword from './pages/ForgotPassword';
+import ResetPassword from './pages/ResetPassword';
+import { useEffect } from 'react';
+
+function ScrollToTop() {
+  const { pathname } = useLocation();
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+  }, [pathname]);
+
+  return null;
+}
 import { CartProvider } from './context/CartContext';
 // Đã thêm useAuth vào dòng import dưới đây
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -41,6 +56,7 @@ function AppContent() {
 
   return (
     <div className="min-h-screen flex flex-col bg-surface font-sans selection:bg-primary/20">
+      <ScrollToTop />
       {showCustomerLayout && <Navbar />}
       <main className="flex-grow">
         <Routes>
@@ -48,9 +64,13 @@ function AppContent() {
           <Route path="/shop" element={<Shop />} />
           <Route path="/product/:id" element={<ProductDetail />} />
           <Route path="/login" element={<Login />} />
+          <Route path="/forgot-password" element={<ForgotPassword />} />
+          <Route path="/reset-password" element={<ResetPassword />} />
           <Route path="/signup" element={<Register />} />
           <Route path="/cart" element={<Cart />} />
           <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
+          <Route path="/orders/:id" element={<ProtectedRoute><OrderDetail /></ProtectedRoute>} />
+          <Route path="/wishlists" element={<ProtectedRoute><Wishlist /></ProtectedRoute>} />
           <Route path="/about" element={<About />} />
           <Route path="/contact" element={<Contact />} />
           <Route path="/checkout" element={<ProtectedRoute><Checkout /></ProtectedRoute>} />

@@ -20,8 +20,8 @@ export default function Contact() {
             </div>
             <div>
               <h4 className="font-bold text-on-surface mb-1">Email Us</h4>
-              <p className="text-on-surface-variant text-sm">hello@thestilo.com</p>
-              <p className="text-on-surface-variant text-sm">wholesale@thestilo.com</p>
+              <p className="text-on-surface-variant text-sm">nguyenquocduy@thestilo.com</p>
+              <p className="text-on-surface-variant text-sm">sale@thestilo.com</p>
             </div>
           </div>
 
@@ -31,8 +31,8 @@ export default function Contact() {
             </div>
             <div>
               <h4 className="font-bold text-on-surface mb-1">Call Us</h4>
-              <p className="text-on-surface-variant text-sm">+1 (555) 123-4567</p>
-              <p className="text-on-surface-variant text-sm">Mon-Fri, 9am-5pm EST</p>
+              <p className="text-on-surface-variant text-sm">+84 379068381</p>
+              <p className="text-on-surface-variant text-sm">Mon-Fri, 8.30am-9pm EST</p>
             </div>
           </div>
 
@@ -42,8 +42,8 @@ export default function Contact() {
             </div>
             <div>
               <h4 className="font-bold text-on-surface mb-1">Visit Studio</h4>
-              <p className="text-on-surface-variant text-sm">123 Creative Way</p>
-              <p className="text-on-surface-variant text-sm">Brooklyn, NY 11211</p>
+              <p className="text-on-surface-variant text-sm">140 Lê Trọng Tấn, Phường Tây Thạnh</p>
+              <p className="text-on-surface-variant text-sm">Quận Tân Phú, TP. Hồ Chí Minh</p>
             </div>
           </div>
         </div>

@@ -10,7 +10,13 @@ import java.util.List;
 import java.util.ArrayList;
 
 @Entity
-@Table(name = "orders")
+@Table(
+    name = "orders",
+    uniqueConstraints = @UniqueConstraint(
+        name = "uk_order_user_checkout_key",
+        columnNames = {"user_id", "checkout_key"}
+    )
+)
 @Data
 @NoArgsConstructor
 public class Order {
@@ -36,6 +42,9 @@ public class Order {
 
     @Column(name = "payment_expiry", length = 50)
     private String paymentExpiry;
+
+    @Column(name = "checkout_key", length = 100)
+    private String checkoutKey;
 
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
