@@ -4,7 +4,7 @@ Stilo is a full-stack stationery e-commerce application. Customers can browse an
 
 ## Technology
 
-- Frontend: React 19, TypeScript, Vite, Tailwind CSS
+- Frontend: React 19, TypeScript, Vite, Tailwind CSS   
 - Backend: Java 17, Spring Boot, Spring Security, JWT, Spring Data JPA, Maven
 - Database: MySQL 8.4
 - API documentation: Swagger / OpenAPI
