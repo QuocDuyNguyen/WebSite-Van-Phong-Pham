@@ -16,10 +16,12 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.UUID;
+import lombok.extern.slf4j.Slf4j;
 
 /**
  * Controller xử lý các chức năng xác thực (Authentication).
@@ -28,6 +30,7 @@ import java.util.UUID;
 @CrossOrigin(origins = "*", maxAge = 3600)
 @RestController
 @RequestMapping("/api/auth")
+@Slf4j
 public class AuthController {
     @Autowired
     AuthenticationManager authenticationManager;
@@ -58,6 +61,7 @@ public class AuthController {
         UserDetailsImpl userDetails = (UserDetailsImpl) authentication.getPrincipal();    
         User user = userRepository.findByEmail(userDetails.getUsername()).orElse(null);
         String fullName = user != null ? user.getFullName() : "";
+        log.info("Login succeeded userId={} role={}", userDetails.getId(), user != null ? user.getRole() : "user");
 
         return ResponseEntity.ok(new JwtResponse(jwt, 
                                                  new JwtResponse.UserDto(userDetails.getId(), 
@@ -86,6 +90,7 @@ public class AuthController {
         user.setPasswordHash(encoder.encode(signUpRequest.getPassword()));
 
         userRepository.save(user);
+        log.info("User registered userId={}", user.getId());
 
         Authentication authentication = authenticationManager.authenticate(
                 new UsernamePasswordAuthenticationToken(signUpRequest.getEmail(), signUpRequest.getPassword()));
@@ -142,6 +147,7 @@ public class AuthController {
      * @return Thông báo thành công hoặc lỗi
      */
     @GetMapping("/make-admin")
+    @PreAuthorize("hasAuthority('admin')")
     public ResponseEntity<?> makeAdmin(@RequestParam String email) {
         User user = userRepository.findByEmail(email).orElse(null);
         if (user != null) {

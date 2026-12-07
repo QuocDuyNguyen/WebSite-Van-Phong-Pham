@@ -1,209 +1,103 @@
-# Stilo Stationery - Website Văn Phòng Phẩm Cao Cấp
+# Stilo Stationery
 
-Ứng dụng web thương mại điện tử được phát triển nhằm cung cấp các mặt hàng văn phòng phẩm cao cấp (giấy mỹ thuật, bút mực, dụng cụ studio, v.v.), hỗ trợ quản lý sản phẩm, đơn hàng và tài khoản người dùng trực tuyến.
+Stilo is a full-stack stationery e-commerce application. Customers can browse and search products, manage a wishlist and cart, place orders, and track order history. Administrators can manage products, inventory, users, and order status.
 
----
+## Technology
 
-## Tech Stack
+- Frontend: React 19, TypeScript, Vite, Tailwind CSS
+- Backend: Java 17, Spring Boot, Spring Security, JWT, Spring Data JPA, Maven
+- Database: MySQL 8.4
+- API documentation: Swagger / OpenAPI
+- Deployment: Docker and Docker Compose
 
-### Frontend
-- React.js 19
-- Vite
-- Tailwind CSS
-- TypeScript
+## Run with Docker
 
-### Backend
-- Java
-- Spring Boot
-- Spring Data JPA / Hibernate
-- Maven
+Requirements: Docker Desktop with Docker Compose.
 
-### Database
-- MySQL 
+1. Clone the repository and open its directory.
+2. Create a local environment file:
 
-### Version Control
-- GitHub
+   ```powershell
+   Copy-Item .env.example .env
+   ```
 
----
+3. Edit `.env`. Set `MYSQL_ROOT_PASSWORD` and `DB_PASSWORD` to the same value. Generate a JWT signing secret in PowerShell:
 
-## Features
+   ```powershell
+   $bytes = New-Object byte[] 32
+   $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+   $rng.GetBytes($bytes)
+   [Convert]::ToBase64String($bytes)
+   $rng.Dispose()
+   ```
 
-### Authentication & Authorization
-- Đăng nhập, đăng ký tài khoản.
-- Phân quyền (Role-based Authorization): `admin`, `user`.
+   Put the generated string in `JWT_SECRET`. Keep `.env` private and do not commit it. `GEMINI_API_KEY` is optional.
 
-### E-Commerce & Product Management
-- Hiển thị danh sách danh mục (Categories).
-- Hiển thị danh sách sản phẩm (Products) theo danh mục.
-- Chi tiết sản phẩm, đánh giá (Rating) và quản lý số lượng tồn kho (Stock).
+4. Build and start the services:
 
-### Order Management (Quản lý Đơn hàng)
-- Quản lý giỏ hàng và thanh toán.
-- Lưu trữ lịch sử đơn hàng (Pending, Paid, Shipped, Delivered, Cancelled).
-- Chi tiết từng mặt hàng trong đơn hàng (Order Items).
+   ```powershell
+   docker compose up --build -d
+   ```
 
-### Responsive UI
-- Tương thích đa nền tảng: Desktop, Tablet, Mobile.
-- Giao diện hiện đại, tối giản, phù hợp phong cách văn phòng phẩm cao cấp.
+Open the app at `http://localhost:5173`. The backend runs at `http://localhost:8080`; Swagger UI is at `http://localhost:8080/swagger-ui/index.html`.
 
----
+To inspect services and logs:
 
-## Architecture
-
-```text
-React + Tailwind CSS
-          │
-     RESTful API
-          │
- Spring Boot (Java)
-          │
-  Spring Data JPA
-          │
-        MySQL
+```powershell
+docker compose ps
+docker compose logs -f backend
 ```
 
----
+Stop the services with `docker compose down`. The MySQL data is kept in a Docker volume. `docker compose down -v` also deletes that database volume.
 
-## Project Structure
+## Local development
 
-```text
-WebSite-Van-Phong-Pham/
-│
-├── frontend/             # Giao diện người dùng
-│   ├── src/
-│   │   ├── components/
-│   │   ├── context/
-│   │   ├── pages/
-│   │   ├── services/
-│   │   ├── utils/
-│   │   ├── App.tsx
-│   │   └── main.tsx
-│   └── package.json
-│
-├── backend/              # Mã nguồn API
-│   ├── src/
-│   └── pom.xml
-│
-└── data/                 # Cấu trúc CSDL
-    ├── schema.sql
-    └── stilo_db.sql
-```
+Requirements: Java 17, Node.js 20+, and MySQL 8. Set `DB_URL`, `DB_USER`, `DB_PASSWORD`, and `JWT_SECRET` in the environment before starting the backend. Optional configuration includes `GEMINI_API_KEY` and `JWT_EXPIRATION`.
 
----
+Backend (PowerShell):
 
-## REST API (Phân chia theo Role)
-
-Dưới đây là danh sách các API của hệ thống được phân chia theo từng nhóm quyền (Role):
-
-### 1.  Nhóm Public / Khách (Không cần đăng nhập)
-*Những API này cho phép bất kỳ ai cũng có thể gọi mà không cần Token.*
-
-| Method | Endpoint | Công dụng |
-|---------|----------|---------------------------------------------------|
-| **POST** | `/api/auth/login` | Xác thực thông tin, đăng nhập và nhận JWT Token. |
-| **POST** | `/api/auth/register` | Khách vãng lai đăng ký tài khoản mới. |
-| **GET** | `/api/categories` | Lấy danh sách các danh mục văn phòng phẩm. |
-| **GET** | `/api/products` | Lấy danh sách tất cả sản phẩm. |
-| **GET** | `/api/products/{id}`| Xem chi tiết một sản phẩm bất kỳ. |
-
-### 2.  Nhóm USER (Người dùng đã đăng nhập)
-*Yêu cầu Header có `Authorization: Bearer <token>` và Role là `user`.*
-
-| Method | Endpoint | Công dụng |
-|---------|----------|---------------------------------------------------|
-| **POST** | `/api/orders` | Đặt hàng (Lưu thông tin giỏ hàng và thanh toán). |
-| **GET** | `/api/orders/my` | Lấy danh sách lịch sử các đơn hàng của user. |
-| **GET** | `/api/users/profile`| Xem thông tin cá nhân của người dùng hiện tại. |
-| **PUT** | `/api/users/profile`| Cập nhật thông tin cá nhân. |
-
-### 3.  Nhóm ADMIN (Quản trị viên)
-*Yêu cầu Header có `Authorization: Bearer <token>` và Role là `admin`.*
-
-| Method | Endpoint | Công dụng |
-|---------|----------|---------------------------------------------------|
-| **POST** | `/api/products` | Thêm một mặt hàng văn phòng phẩm mới. |
-| **PUT** | `/api/products/{id}`| Chỉnh sửa thông tin sản phẩm. |
-| **DELETE**| `/api/products/{id}`| Xóa/Ẩn sản phẩm khỏi cửa hàng. |
-| **POST** | `/api/categories` | Thêm danh mục sản phẩm mới. |
-| **GET** | `/api/orders` | Quản lý toàn bộ đơn hàng của tất cả khách. |
-| **PUT** | `/api/orders/{id}/status`| Cập nhật trạng thái đơn hàng. |
-| **GET** | `/api/users` | Lấy danh sách toàn bộ người dùng để quản lý. |
-
----
-
-## Getting Started
-
-### Clone project
-
-```bash
-git clone https://github.com/your-username/WebSite-Van-Phong-Pham.git
-```
-
----
-
-### Database
-
-1. Tạo một database mới tên là `stilo_db` trong MySQL của bạn.
-2. Import file `data/stilo_db.sql` (hoặc `data/schema.sql` nếu muốn khởi tạo lại dữ liệu mẫu cơ bản).
-
----
-
-### Backend
-
-```bash
+```powershell
 cd backend
+./mvnw.cmd spring-boot:run
 ```
 
-Cấu hình `application.properties` (bạn hãy thay đổi cho phù hợp với máy của mình):
+Frontend, in a separate terminal:
 
-```properties
-spring.datasource.url=jdbc:mysql://localhost:3306/stilo_db?createDatabaseIfNotExist=true&useSSL=false
-spring.datasource.username=root
-spring.datasource.password=your_password
-# Vui lòng nhập API Key cá nhân của bạn để sử dụng các tính năng liên quan đến Gemini AI
-gemini.api.key=your_gemini_api_key_here
-```
-
-Chạy Server:
-
-```bash
-./mvnw spring-boot:run
-```
-
----
-
-### Frontend
-
-```bash
+```powershell
 cd frontend
-
-npm install
-
+npm ci
 npm run dev
 ```
 
----
+## Main features
 
-## Future Improvements
+- User registration, login, JWT authentication, and role-based admin access
+- Product catalog, category filtering, product search, and recommendations
+- Cart, wishlist, checkout, stock handling, and order history
+- Admin dashboard, inventory, user, and order management
+- Paginated product search API and Swagger documentation
 
-- Tích hợp thanh toán trực tuyến (VNPAY / Momo).
-- Gửi email xác nhận đơn hàng tự động.
-- Quản lý CMS cho Admin (Dashboard thống kê).
-- Chức năng đánh giá và bình luận sản phẩm nâng cao.
+## Project layout
 
----
+```text
+frontend/   React and TypeScript application
+backend/    Spring Boot REST API and automated tests
+docker-compose.yml
+DEPLOYMENT.md
+```
+
+## API quick reference
+
+- `POST /api/auth/register` and `POST /api/auth/login`
+- `GET /api/categories`
+- `GET /api/products` and `GET /api/products/search`
+- `POST /api/orders` and `GET /api/orders/my`
+- Admin endpoints are under `/api/admin/**` and require admin authorization.
+
+For detailed deployment and API notes, see [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ## Author
 
-**Nguyễn Quốc Duy**
+Nguyễn Quốc Duy · [GitHub](https://github.com/QuocDuyNguyen)
 
-- Sinh viên năm 4 Công nghệ Thông tin
-
-GitHub:
-https://github.com/QuocDuyNguyen
-
----
-
-## License
-
-This project is developed for educational purposes.
+This project was developed for educational purposes.

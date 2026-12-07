@@ -13,6 +13,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
@@ -25,6 +26,7 @@ import java.util.stream.Collectors;
 import lombok.Data;
 import lombok.AllArgsConstructor;
 import lombok.NoArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 /**
  * Controller quản lý các chức năng dành cho Quản trị viên (Admin).
@@ -33,6 +35,8 @@ import lombok.NoArgsConstructor;
 @CrossOrigin(origins = "*", maxAge = 3600)
 @RestController
 @RequestMapping("/api/admin")
+@PreAuthorize("hasAuthority('admin')")
+@Slf4j
 public class AdminController {
 
     @Autowired
@@ -201,10 +205,13 @@ public class AdminController {
                     product.setStockQuantity(currentStock + entry.getValue());
                 }
             }
+            log.info("Inventory restored for cancelled order orderId={} products={}", order.getId(), quantitiesToRestore.size());
         }
 
+        String previousStatus = order.getStatus();
         order.setStatus(newStatus);
         orderRepository.save(order);
+        log.info("Order status updated orderId={} from={} to={}", order.getId(), previousStatus, newStatus);
         return ResponseEntity.ok().build();
     }
 

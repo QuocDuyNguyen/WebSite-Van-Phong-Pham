@@ -1,13 +1,14 @@
 package com.example.demo.controller;
 
 import com.example.demo.entity.Product;
-import com.example.demo.repository.ProductRepository;
-import org.springframework.beans.factory.annotation.Autowired;
+import com.example.demo.service.ProductService;
+import io.swagger.v3.oas.annotations.Operation;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
-import java.util.Optional;
 
 /**
  * Controller xử lý các yêu cầu liên quan đến Sản phẩm (Product) hiển thị cho người dùng.
@@ -16,19 +17,32 @@ import java.util.Optional;
 @CrossOrigin(origins = "*", maxAge = 3600)
 @RestController
 @RequestMapping("/api/products")
+@RequiredArgsConstructor
 public class ProductController {
-    @Autowired
-    ProductRepository productRepository;
+    private final ProductService productService;
 
     /**
      * Lấy danh sách tất cả các sản phẩm đang có trong hệ thống.
      * @return Danh sách các đối tượng Product
      */
     @GetMapping
+    @Operation(summary = "List products", description = "Searches by product name, description, or category while preserving the legacy array response.")
     public List<Product> getAllProducts(
             @RequestParam(required = false) String category,
             @RequestParam(required = false) String search) {
-        return productRepository.filterProducts(category, search);
+        return productService.findAll(category, search);
+    }
+
+    @GetMapping("/search")
+    @Operation(summary = "Search and paginate products")
+    public Page<Product> searchProducts(
+            @RequestParam(required = false) String category,
+            @RequestParam(required = false) String search,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "12") int size,
+            @RequestParam(defaultValue = "createdAt") String sortBy,
+            @RequestParam(defaultValue = "desc") String direction) {
+        return productService.search(category, search, page, size, sortBy, direction);
     }
 
     /**
@@ -37,12 +51,8 @@ public class ProductController {
      * @return Thông tin sản phẩm hoặc lỗi 404 Not Found nếu không tồn tại
      */
     @GetMapping("/{id}")
+    @Operation(summary = "Get a product by ID")
     public ResponseEntity<Product> getProductById(@PathVariable Long id) {
-        Optional<Product> productData = productRepository.findById(id);
-        if (productData.isPresent()) {
-            return ResponseEntity.ok(productData.get());
-        } else {
-            return ResponseEntity.notFound().build();
-        }
+        return ResponseEntity.ok(productService.findById(id));
     }
 }

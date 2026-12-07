@@ -25,6 +25,7 @@ import java.util.Map;
 import java.util.LinkedHashMap;
 import java.util.ArrayList;
 import java.util.TreeMap;
+import lombok.extern.slf4j.Slf4j;
 import java.util.regex.Pattern;
 
 /**
@@ -34,6 +35,7 @@ import java.util.regex.Pattern;
 @CrossOrigin(origins = "*", maxAge = 3600)
 @RestController
 @RequestMapping("/api/orders")
+@Slf4j
 public class OrderController {
     private static final Pattern EXPIRY_PATTERN = Pattern.compile("^(0[1-9]|1[0-2])/\\d{2}$");
     private static final DateTimeFormatter EXPIRY_FORMATTER = DateTimeFormatter.ofPattern("MM/yy");
@@ -99,6 +101,7 @@ public class OrderController {
 
         Order existingOrder = orderRepository.findByUserIdAndCheckoutKey(user.getId(), checkoutKey.trim()).orElse(null);
         if (existingOrder != null) {
+            log.info("Duplicate checkout prevented userId={} orderId={}", user.getId(), existingOrder.getId());
             return ResponseEntity.ok(Map.of(
                 "order_id", existingOrder.getId(),
                 "status", existingOrder.getStatus(),
@@ -160,6 +163,7 @@ public class OrderController {
         totalAmount = totalAmount.add(shippingFee).setScale(2, RoundingMode.HALF_UP);
         order.setTotalAmount(totalAmount);
         orderRepository.save(order);
+        log.info("Order created orderId={} userId={} itemCount={} total={}", order.getId(), user.getId(), order.getItems().size(), totalAmount);
 
         return ResponseEntity.ok(Map.of(
             "order_id", order.getId(),

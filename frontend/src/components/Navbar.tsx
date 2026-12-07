@@ -1,5 +1,5 @@
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { ShoppingBag, User, Search, Menu, Heart } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
@@ -17,7 +17,7 @@ export default function Navbar() {
     setNavSearch(searchParams.get('search') || '');
   }, [searchParams]);
 
-  const handleNavSearchSubmit = (e: React.FormEvent) => {
+  const handleNavSearchSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (navSearch.trim()) {
       navigate(`/shop?search=${encodeURIComponent(navSearch.trim())}`);

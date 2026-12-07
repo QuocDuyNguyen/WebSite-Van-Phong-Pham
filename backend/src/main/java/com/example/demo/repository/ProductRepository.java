@@ -6,8 +6,11 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.EntityGraph;
 import java.util.Optional;
 import java.util.List;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 
 public interface ProductRepository extends JpaRepository<Product, Long> {
     Long countByCategoryId(Long categoryId);
@@ -16,6 +19,19 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
            "(:category IS NULL OR :category = '' OR :category = 'All' OR LOWER(c.name) = LOWER(:category) OR CAST(c.id AS string) = :category) AND " +
            "(:search IS NULL OR :search = '' OR LOWER(p.name) LIKE LOWER(CONCAT('%', :search, '%')) OR LOWER(p.description) LIKE LOWER(CONCAT('%', :search, '%')) OR LOWER(c.name) LIKE LOWER(CONCAT('%', :search, '%')))")
     List<Product> filterProducts(@Param("category") String category, @Param("search") String search);
+
+    @EntityGraph(attributePaths = "category")
+    @Query(value = "SELECT p FROM Product p LEFT JOIN p.category c WHERE " +
+           "(:category IS NULL OR :category = '' OR :category = 'All' OR LOWER(c.name) = LOWER(:category) OR CAST(c.id AS string) = :category) AND " +
+           "(:search IS NULL OR :search = '' OR LOWER(p.name) LIKE LOWER(CONCAT('%', :search, '%')) OR LOWER(p.description) LIKE LOWER(CONCAT('%', :search, '%')) OR LOWER(c.name) LIKE LOWER(CONCAT('%', :search, '%')))",
+           countQuery = "SELECT COUNT(p) FROM Product p LEFT JOIN p.category c WHERE " +
+           "(:category IS NULL OR :category = '' OR :category = 'All' OR LOWER(c.name) = LOWER(:category) OR CAST(c.id AS string) = :category) AND " +
+           "(:search IS NULL OR :search = '' OR LOWER(p.name) LIKE LOWER(CONCAT('%', :search, '%')) OR LOWER(p.description) LIKE LOWER(CONCAT('%', :search, '%')) OR LOWER(c.name) LIKE LOWER(CONCAT('%', :search, '%')))" )
+    Page<Product> searchProducts(@Param("category") String category, @Param("search") String search, Pageable pageable);
+
+    @Override
+    @EntityGraph(attributePaths = "category")
+    Optional<Product> findById(Long id);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT p FROM Product p WHERE p.id = :id")
