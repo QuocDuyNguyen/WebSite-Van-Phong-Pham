@@ -100,4 +100,3 @@ For detailed deployment and API notes, see [DEPLOYMENT.md](DEPLOYMENT.md).
 
 Nguyễn Quốc Duy · [GitHub](https://github.com/QuocDuyNguyen)
 
-This project was developed for educational purposes.
