@@ -19,7 +19,7 @@ import java.util.Set;
 @Service
 @RequiredArgsConstructor
 public class ProductService {
-    private static final Set<String> ALLOWED_SORT_FIELDS = Set.of("id", "name", "price", "rating", "stockQuantity", "createdAt");
+    private static final Set<String> ALLOWED_SORT_FIELDS = Set.of("id", "name", "price", "rating", "stockQuantity", "createdAt", "category");
     private final ProductRepository productRepository;
 
     @Transactional(readOnly = true)
@@ -29,13 +29,20 @@ public class ProductService {
 
     @Transactional(readOnly = true)
     public Page<Product> search(String category, String search, int page, int size, String sortBy, String direction) {
+        return search(category, search, null, null, false, null, page, size, sortBy, direction);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<Product> search(String category, String search, java.math.BigDecimal minPrice, java.math.BigDecimal maxPrice,
+                                boolean inStock, java.math.BigDecimal minRating, int page, int size, String sortBy, String direction) {
         int safePage = Math.max(page, 0);
         int safeSize = Math.min(Math.max(size, 1), 100);
         String safeSort = ALLOWED_SORT_FIELDS.contains(sortBy) ? sortBy : "createdAt";
         Sort.Direction safeDirection = "asc".equalsIgnoreCase(direction) ? Sort.Direction.ASC : Sort.Direction.DESC;
-        Pageable pageable = PageRequest.of(safePage, safeSize, Sort.by(safeDirection, safeSort));
+        String sortProperty = "category".equals(safeSort) ? "category.name" : safeSort;
+        Pageable pageable = PageRequest.of(safePage, safeSize, Sort.by(safeDirection, sortProperty));
         log.debug("Searching products category={}, search={}, page={}, size={}, sort={}:{}", category, search, safePage, safeSize, safeSort, safeDirection);
-        return productRepository.searchProducts(normalize(category), normalize(search), pageable);
+        return productRepository.searchFiltered(normalize(category), normalize(search), minPrice, maxPrice, inStock, minRating, pageable);
     }
 
     @Transactional(readOnly = true)

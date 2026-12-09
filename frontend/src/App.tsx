@@ -23,6 +23,7 @@ import OrderDetail from './pages/OrderDetail';
 import Wishlist from './pages/Wishlist';
 import ForgotPassword from './pages/ForgotPassword';
 import ResetPassword from './pages/ResetPassword';
+import VerifyEmail from './pages/VerifyEmail';
 import { useEffect } from 'react';
 
 function ScrollToTop() {
@@ -66,6 +67,7 @@ function AppContent() {
           <Route path="/login" element={<Login />} />
           <Route path="/forgot-password" element={<ForgotPassword />} />
           <Route path="/reset-password" element={<ResetPassword />} />
+          <Route path="/verify-email" element={<VerifyEmail />} />
           <Route path="/signup" element={<Register />} />
           <Route path="/cart" element={<Cart />} />
           <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />

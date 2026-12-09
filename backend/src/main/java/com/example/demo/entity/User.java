@@ -25,6 +25,9 @@ public class User {
     @Column(name = "password_hash", nullable = false)
     private String passwordHash;
 
+    @Column(name = "email_verified", nullable = false, columnDefinition = "BOOLEAN NOT NULL DEFAULT TRUE")
+    private boolean emailVerified = true;
+
     @Column(name = "reset_password_token", length = 100)
     private String resetPasswordToken;
 

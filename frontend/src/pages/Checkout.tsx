@@ -22,12 +22,51 @@ export default function Checkout() {
   const [expiryDate, setExpiryDate] = useState('');
   const [cvv, setCvv] = useState('');
   const [error, setError] = useState('');
+  const [couponCode, setCouponCode] = useState('');
+  const [coupon, setCoupon] = useState<{ code: string; discount: number } | null>(null);
+  const [couponMessage, setCouponMessage] = useState('');
+  const [pricingQuote, setPricingQuote] = useState<any>(null);
   const [isProcessing, setIsProcessing] = useState(false);
 
   const [paymentMethod, setPaymentMethod] = useState<'card' | 'momo' | 'cod'>('card');
   const [showMoMoModal, setShowMoMoModal] = useState(false);
   const [moMoOrderData, setMoMoOrderData] = useState<any>(null);
   const [momoCountdown, setMomoCountdown] = useState(899);
+  const checkoutTotal = Number(pricingQuote?.total ?? total);
+
+  useEffect(() => {
+    if (!cartItems.length) { setPricingQuote(null); return; }
+    const refreshQuote = async () => {
+      try {
+        const response = await fetch('/api/orders/quote', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` },
+          body: JSON.stringify({ items: cartItems.map(item => ({ product_id: item.id, quantity: item.quantity })), coupon_code: coupon?.code || null })
+        });
+        const data = await response.json();
+        if (response.ok) setPricingQuote(data);
+      } catch { }
+    };
+    refreshQuote();
+  }, [cartItems, coupon?.code]);
+
+  const applyCoupon = async () => {
+    setCouponMessage('');
+    setCoupon(null);
+    try {
+      const response = await fetch('/api/orders/quote', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` },
+        body: JSON.stringify({ items: cartItems.map(item => ({ product_id: item.id, quantity: item.quantity })), coupon_code: couponCode })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Coupon could not be applied.');
+      setCoupon({ code: couponCode.trim().toUpperCase(), discount: Number(data.couponDiscount) });
+      setPricingQuote(data);
+      setCouponMessage('Coupon applied.');
+    } catch (err) {
+      setCouponMessage(err instanceof Error ? err.message : 'Coupon could not be applied.');
+    }
+  };
 
   useEffect(() => {
     let timer: any;
@@ -92,7 +131,7 @@ export default function Checkout() {
         const res = await fetch('/api/payment/momo/create-order', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ amount: total, cartItems })
+          body: JSON.stringify({ amount: checkoutTotal, cartItems })
         });
         const data = await res.json();
         setMoMoOrderData(data);
@@ -135,6 +174,7 @@ export default function Checkout() {
         },
         body: JSON.stringify({
           total_amount: total,
+          coupon_code: coupon?.code || null,
           shipping_address: shippingAddress,
           payment_method: method === 'MoMo'
             ? 'Ví MoMo (QR Code Payment)'
@@ -441,6 +481,12 @@ export default function Checkout() {
               )}
             </div>
 
+            <div className="mb-6 flex gap-2">
+              <input value={couponCode} onChange={event => setCouponCode(event.target.value)} placeholder="Coupon code" className="min-w-0 flex-1 rounded-xl border border-outline-variant/20 px-4 py-3 text-sm" aria-label="Coupon code" />
+              <button type="button" onClick={applyCoupon} disabled={!couponCode.trim()} className="rounded-xl bg-primary px-4 py-3 text-sm font-bold text-on-primary disabled:opacity-50">Apply</button>
+            </div>
+            {couponMessage && <p className={`mb-4 text-sm font-semibold ${coupon ? 'text-secondary' : 'text-red-600'}`}>{couponMessage}</p>}
+
             <div className="space-y-4 pt-8 border-t border-outline-variant/10">
               <div className="flex justify-between text-on-surface-variant text-sm">
                 <span>Subtotal</span>
@@ -448,11 +494,13 @@ export default function Checkout() {
               </div>
               <div className="flex justify-between text-on-surface-variant text-sm">
                 <span>Shipping</span>
-                <span className="font-bold text-secondary">{shipping === 0 ? 'FREE' : `$${shipping.toFixed(2)}`}</span>
+                <span className="font-bold text-secondary">{Number(pricingQuote?.shipping ?? shipping) === 0 ? 'FREE' : `$${Number(pricingQuote?.shipping ?? shipping).toFixed(2)}`}</span>
               </div>
+              {coupon && <div className="flex justify-between text-secondary text-sm"><span>Coupon ({coupon.code})</span><span className="font-bold">−${coupon.discount.toFixed(2)}</span></div>}
+              {Number(pricingQuote?.promotionDiscount || 0) > 0 && <div className="flex justify-between text-secondary text-sm"><span>Combo and category offers {pricingQuote.appliedPromotions?.length ? `(${pricingQuote.appliedPromotions.filter((name: string) => name !== coupon?.code).join(', ')})` : ''}</span><span className="font-bold">−${Number(pricingQuote.promotionDiscount).toFixed(2)}</span></div>}
               <div className="pt-4 flex justify-between items-end">
                 <span className="text-lg font-bold">Total</span>
-                <span className="text-2xl font-headline font-bold text-primary">${total.toFixed(2)}</span>
+                <span className="text-2xl font-headline font-bold text-primary">${checkoutTotal.toFixed(2)}</span>
               </div>
             </div>
           </div>

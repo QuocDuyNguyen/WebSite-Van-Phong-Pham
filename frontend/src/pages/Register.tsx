@@ -1,15 +1,13 @@
 import React, { useState } from 'react';
 import { Mail, Lock, User, ArrowRight, AlertCircle } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
+import { Link } from 'react-router-dom';
 
 export default function Register() {
   const [full_name, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
-  const { login } = useAuth();
-  const navigate = useNavigate();
+  const [message, setMessage] = useState('');
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -22,8 +20,7 @@ export default function Register() {
       });
       const data = await res.json();
       if (res.ok) {
-        login(data.token, data.user);
-        navigate('/profile');
+        setMessage(data.message || 'Check your email to verify your account before signing in.');
       } else {
         setError(data.error || 'Registration failed');
       }
@@ -64,6 +61,7 @@ export default function Register() {
               <AlertCircle className="w-5 h-5" /> {error}
             </div>
           )}
+          {message && <div role="status" className="mb-6 rounded-2xl bg-emerald-50 p-4 text-sm font-bold text-emerald-800">{message} <Link to="/login" className="ml-1 underline">Go to sign in</Link></div>}
           
           <form onSubmit={handleSubmit} className="space-y-6">
             <div className="space-y-2">

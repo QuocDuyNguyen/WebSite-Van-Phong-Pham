@@ -6,7 +6,8 @@ Requirements: Docker Desktop with Docker Compose.
 
 1. Copy `.env.example` to `.env`.
 2. Replace `MYSQL_ROOT_PASSWORD`, `DB_PASSWORD`, and `JWT_SECRET` in `.env`.
-3. Start the full stack:
+3. To enable account verification and password reset email, set `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, and `MAIL_PASSWORD`. Registration is disabled until SMTP is configured. Use an app password for providers such as Gmail.
+4. Start the full stack:
 
 ```bash
 docker compose up --build
@@ -25,6 +26,7 @@ docker compose down
 ```
 
 Use `docker compose down -v` only when the MySQL data volume should also be deleted.
+Product uploads are kept in the `stilo_uploads` Docker volume. Do not remove volumes if uploaded images should be retained.
 
 ## Local development
 
@@ -65,7 +67,21 @@ The paginated endpoint is:
 GET /api/products/search?search=pen&category=Studio%20Tools&page=0&size=12&sortBy=createdAt&direction=desc
 ```
 
-Allowed sort fields: `id`, `name`, `price`, `rating`, `stockQuantity`, and `createdAt`. Page size is limited to 100.
+Optional filters: `minPrice`, `maxPrice`, `inStock=true`, and `minRating`. Allowed sort fields: `id`, `name`, `price`, `rating`, `stockQuantity`, `createdAt`, and `category`. Page size is limited to 100.
+
+## Coupons and reports
+
+Admins can create coupons with `POST /api/admin/coupons`; customers can preview them with `POST /api/coupons/validate`. Checkout revalidates the code, locks its usage row, and recalculates all prices on the server.
+
+`GET /api/admin/reports?from=YYYY-MM-DD&to=YYYY-MM-DD` returns sales totals, average order value, daily revenue, and best sellers. Revenue counts `paid`, `shipped`, and `delivered` orders; pending and cancelled orders are excluded.
+
+## Account email
+
+Verification and password reset links expire after 30 minutes. Database rows store token hashes only. Configure SMTP environment variables before enabling registration. Login throttling and account email request limits are per backend instance.
+
+## Product image uploads
+
+Admin uploads accept JPEG/PNG images up to 5 MB. Docker Compose stores them in `stilo_uploads`; set `UPLOAD_DIR` to choose a different local directory.
 
 ## Swagger JWT
 

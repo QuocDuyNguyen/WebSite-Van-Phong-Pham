@@ -15,8 +15,11 @@ export default function Shop() {
   const [wishlistIds, setWishlistIds] = useState<number[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
   const [showFilters, setShowFilters] = useState(false);
-  const [inStockOnly, setInStockOnly] = useState(false);
-  const [sortBy, setSortBy] = useState<'price-asc' | 'price-desc' | 'rating' | 'category'>('price-asc');
+  const [inStockOnly, setInStockOnly] = useState(searchParams.get('inStock') === 'true');
+  const [minPrice, setMinPrice] = useState(searchParams.get('minPrice') || '');
+  const [maxPrice, setMaxPrice] = useState(searchParams.get('maxPrice') || '');
+  const [minRating, setMinRating] = useState(searchParams.get('minRating') || '');
+  const [sortBy, setSortBy] = useState<'price-asc' | 'price-desc' | 'rating' | 'category'>(searchParams.get('sort') as typeof sortBy || 'price-asc');
   const ITEMS_PER_PAGE = 12;
 
   useEffect(() => {
@@ -24,20 +27,34 @@ export default function Shop() {
     const s = searchParams.get('search') || '';
     setActiveCategory(cat);
     setSearchQuery(s);
+    setInStockOnly(searchParams.get('inStock') === 'true');
+    setMinPrice(searchParams.get('minPrice') || '');
+    setMaxPrice(searchParams.get('maxPrice') || '');
+    setMinRating(searchParams.get('minRating') || '');
+    setSortBy((searchParams.get('sort') as typeof sortBy) || 'price-asc');
   }, [searchParams]);
 
   useEffect(() => {
-    const params = new URLSearchParams();
-    if (activeCategory && activeCategory !== 'All') params.append('category', activeCategory);
-    if (searchQuery) params.append('search', searchQuery);
-
-    fetch(`/api/products?${params.toString()}`)
-      .then(res => res.json())
+    const params = new URLSearchParams(searchParams);
+    if (activeCategory && activeCategory !== 'All') params.set('category', activeCategory);
+    if (searchQuery) params.set('search', searchQuery);
+    params.set('page', '0'); params.set('size', '100');
+    params.set('sortBy', sortBy === 'price-asc' || sortBy === 'price-desc' ? 'price' : sortBy === 'rating' ? 'rating' : 'category');
+    params.set('direction', sortBy === 'price-asc' ? 'asc' : sortBy === 'category' ? 'asc' : 'desc');
+    fetch(`/api/products/search?${params.toString()}`)
+      .then(res => { if (!res.ok) throw new Error('Search request failed'); return res.json(); })
       .then(data => {
-        setProducts(data);
+        setProducts(Array.isArray(data.content) ? data.content : []);
         setCurrentPage(1);
-      });
-  }, [activeCategory, searchQuery]);
+      }).catch(() => setProducts([]));
+  }, [activeCategory, searchQuery, searchParams, inStockOnly, minPrice, maxPrice, minRating, sortBy]);
+
+  const setFilterParam = (key: string, value: string) => {
+    const params = new URLSearchParams(searchParams);
+    if (value) params.set(key, value); else params.delete(key);
+    setSearchParams(params);
+    setCurrentPage(1);
+  };
 
   const filteredProducts = products
     .filter(product => !inStockOnly || Number(product.stock_quantity) > 0)
@@ -93,6 +110,7 @@ export default function Shop() {
 
   const clearAllFilters = () => {
     setInStockOnly(false);
+    setMinPrice(''); setMaxPrice(''); setMinRating('');
     setSortBy('price-asc');
     setActiveCategory('All');
     setSearchQuery('');
@@ -164,12 +182,11 @@ export default function Shop() {
 
       {showFilters && (
         <div className="mb-10 p-6 bg-white border border-outline-variant/10 rounded-3xl shadow-lg shadow-primary/5 grid grid-cols-1 md:grid-cols-3 gap-6 items-end">
-          <label className="flex items-center gap-3 min-h-12 cursor-pointer font-bold text-sm"><input type="checkbox" checked={inStockOnly} onChange={event => { setInStockOnly(event.target.checked); setCurrentPage(1); }} className="w-4 h-4 accent-primary" /> In-stock products only</label>
-          <label className="space-y-2 text-xs font-bold uppercase tracking-widest text-primary">Sort by
-            <select value={sortBy} onChange={event => { setSortBy(event.target.value as typeof sortBy); setCurrentPage(1); }} className="block w-full mt-2 px-4 py-3 rounded-xl bg-surface border border-outline-variant/10 text-on-surface normal-case tracking-normal font-medium">
-              <option value="price-asc">Price: Low to High</option><option value="price-desc">Price: High to Low</option><option value="rating">Highest Rated</option><option value="category">Category A–Z</option>
-            </select>
-          </label>
+          <label className="flex items-center gap-3 min-h-12 cursor-pointer font-bold text-sm"><input type="checkbox" checked={inStockOnly} onChange={event => { setInStockOnly(event.target.checked); setFilterParam('inStock', event.target.checked ? 'true' : ''); }} className="w-4 h-4 accent-primary" /> In-stock products only</label>
+          <label className="space-y-2 text-xs font-bold uppercase tracking-widest text-primary">Minimum price<input type="number" min="0" value={minPrice} onChange={event => { setMinPrice(event.target.value); setFilterParam('minPrice', event.target.value); }} className="block w-full mt-2 px-4 py-3 rounded-xl bg-surface border border-outline-variant/10 text-on-surface" /></label>
+          <label className="space-y-2 text-xs font-bold uppercase tracking-widest text-primary">Maximum price<input type="number" min="0" value={maxPrice} onChange={event => { setMaxPrice(event.target.value); setFilterParam('maxPrice', event.target.value); }} className="block w-full mt-2 px-4 py-3 rounded-xl bg-surface border border-outline-variant/10 text-on-surface" /></label>
+          <label className="space-y-2 text-xs font-bold uppercase tracking-widest text-primary">Minimum rating<select value={minRating} onChange={event => { setMinRating(event.target.value); setFilterParam('minRating', event.target.value); }} className="block w-full mt-2 px-4 py-3 rounded-xl bg-surface border border-outline-variant/10 text-on-surface"><option value="">Any rating</option><option value="3">3+ stars</option><option value="4">4+ stars</option><option value="4.5">4.5+ stars</option></select></label>
+          <label className="space-y-2 text-xs font-bold uppercase tracking-widest text-primary">Sort by<select value={sortBy} onChange={event => { setSortBy(event.target.value as typeof sortBy); setFilterParam('sort', event.target.value); }} className="block w-full mt-2 px-4 py-3 rounded-xl bg-surface border border-outline-variant/10 text-on-surface"><option value="price-asc">Price: Low to High</option><option value="price-desc">Price: High to Low</option><option value="rating">Highest Rated</option><option value="category">Category A–Z</option></select></label>
           <button onClick={clearAllFilters} className="py-3 rounded-xl border border-outline-variant/20 font-bold text-sm hover:bg-surface">Clear Filters</button>
         </div>
       )}

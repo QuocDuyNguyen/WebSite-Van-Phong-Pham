@@ -15,6 +15,8 @@ import org.springframework.data.domain.Pageable;
 public interface ProductRepository extends JpaRepository<Product, Long> {
     Long countByCategoryId(Long categoryId);
 
+    List<Product> findByStockQuantityLessThanEqualOrderByStockQuantityAsc(Integer threshold);
+
     @Query("SELECT p FROM Product p LEFT JOIN FETCH p.category c WHERE " +
            "(:category IS NULL OR :category = '' OR :category = 'All' OR LOWER(c.name) = LOWER(:category) OR CAST(c.id AS string) = :category) AND " +
            "(:search IS NULL OR :search = '' OR LOWER(p.name) LIKE LOWER(CONCAT('%', :search, '%')) OR LOWER(p.description) LIKE LOWER(CONCAT('%', :search, '%')) OR LOWER(c.name) LIKE LOWER(CONCAT('%', :search, '%')))")
@@ -28,6 +30,21 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
            "(:category IS NULL OR :category = '' OR :category = 'All' OR LOWER(c.name) = LOWER(:category) OR CAST(c.id AS string) = :category) AND " +
            "(:search IS NULL OR :search = '' OR LOWER(p.name) LIKE LOWER(CONCAT('%', :search, '%')) OR LOWER(p.description) LIKE LOWER(CONCAT('%', :search, '%')) OR LOWER(c.name) LIKE LOWER(CONCAT('%', :search, '%')))" )
     Page<Product> searchProducts(@Param("category") String category, @Param("search") String search, Pageable pageable);
+
+    @EntityGraph(attributePaths = "category")
+    @Query(value = "SELECT p FROM Product p LEFT JOIN p.category c WHERE " +
+            "(:category IS NULL OR :category = '' OR :category = 'All' OR LOWER(c.name) = LOWER(:category) OR CAST(c.id AS string) = :category) AND " +
+            "(:search IS NULL OR :search = '' OR LOWER(p.name) LIKE LOWER(CONCAT('%', :search, '%')) OR LOWER(p.description) LIKE LOWER(CONCAT('%', :search, '%')) OR LOWER(c.name) LIKE LOWER(CONCAT('%', :search, '%'))) AND " +
+            "(:minPrice IS NULL OR p.price >= :minPrice) AND (:maxPrice IS NULL OR p.price <= :maxPrice) AND " +
+            "(:inStock = false OR p.stockQuantity > 0) AND (:minRating IS NULL OR p.rating >= :minRating)",
+            countQuery = "SELECT COUNT(p) FROM Product p LEFT JOIN p.category c WHERE " +
+            "(:category IS NULL OR :category = '' OR :category = 'All' OR LOWER(c.name) = LOWER(:category) OR CAST(c.id AS string) = :category) AND " +
+            "(:search IS NULL OR :search = '' OR LOWER(p.name) LIKE LOWER(CONCAT('%', :search, '%')) OR LOWER(p.description) LIKE LOWER(CONCAT('%', :search, '%')) OR LOWER(c.name) LIKE LOWER(CONCAT('%', :search, '%'))) AND " +
+            "(:minPrice IS NULL OR p.price >= :minPrice) AND (:maxPrice IS NULL OR p.price <= :maxPrice) AND " +
+            "(:inStock = false OR p.stockQuantity > 0) AND (:minRating IS NULL OR p.rating >= :minRating)")
+    Page<Product> searchFiltered(@Param("category") String category, @Param("search") String search,
+                                 @Param("minPrice") java.math.BigDecimal minPrice, @Param("maxPrice") java.math.BigDecimal maxPrice,
+                                 @Param("inStock") boolean inStock, @Param("minRating") java.math.BigDecimal minRating, Pageable pageable);
 
     @Override
     @EntityGraph(attributePaths = "category")

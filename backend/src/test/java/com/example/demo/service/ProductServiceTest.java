@@ -19,6 +19,7 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -30,13 +31,13 @@ class ProductServiceTest {
     @Test
     void searchClampsPageSizeAndUsesSafeSortField() {
         ProductService service = new ProductService(productRepository);
-        when(productRepository.searchProducts(eq("Studio Tools"), eq("pen"), org.mockito.ArgumentMatchers.any(Pageable.class)))
+        when(productRepository.searchFiltered(eq("Studio Tools"), eq("pen"), isNull(), isNull(), eq(false), isNull(), org.mockito.ArgumentMatchers.any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(product(1L, "Pen"))));
 
         Page<Product> result = service.search(" Studio Tools ", " pen ", -5, 500, "unsafeField", "asc");
 
         ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
-        verify(productRepository).searchProducts(eq("Studio Tools"), eq("pen"), pageable.capture());
+        verify(productRepository).searchFiltered(eq("Studio Tools"), eq("pen"), isNull(), isNull(), eq(false), isNull(), pageable.capture());
         assertEquals(0, pageable.getValue().getPageNumber());
         assertEquals(100, pageable.getValue().getPageSize());
         assertEquals("createdAt: ASC", pageable.getValue().getSort().toString());

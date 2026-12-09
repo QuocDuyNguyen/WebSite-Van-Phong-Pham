@@ -19,6 +19,9 @@ public class OrderRequest {
     @JsonProperty("total_amount")
     private BigDecimal totalAmount;
 
+    @JsonProperty("coupon_code")
+    private String couponCode;
+
     private List<OrderItemRequest> items;
 
     @Data

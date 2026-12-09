@@ -2,12 +2,19 @@ package com.example.demo.controller;
 
 import com.example.demo.dto.OrderRequest;
 import com.example.demo.entity.Order;
+import com.example.demo.entity.Coupon;
 import com.example.demo.entity.OrderItem;
+import com.example.demo.entity.OrderStatusHistory;
 import com.example.demo.entity.Product;
 import com.example.demo.entity.User;
 import com.example.demo.repository.OrderRepository;
+import com.example.demo.repository.CouponRepository;
+import com.example.demo.controller.CouponController;
+import com.example.demo.repository.OrderStatusHistoryRepository;
 import com.example.demo.repository.ProductRepository;
 import com.example.demo.repository.UserRepository;
+import com.example.demo.service.InventoryMovementService;
+import com.example.demo.service.CheckoutPricingService;
 import com.example.demo.security.UserDetailsImpl;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
@@ -18,6 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.YearMonth;
+import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.List;
@@ -44,10 +52,31 @@ public class OrderController {
     OrderRepository orderRepository;
 
     @Autowired
+    CheckoutPricingService checkoutPricingService;
+
+    @Autowired
+    OrderStatusHistoryRepository orderStatusHistoryRepository;
+
+    @Autowired
     UserRepository userRepository;
 
     @Autowired
     ProductRepository productRepository;
+
+    @Autowired
+    InventoryMovementService inventoryMovementService;
+
+    @PostMapping("/quote")
+    public ResponseEntity<?> quoteOrder(@RequestBody OrderRequest request) {
+        try {
+            if (request == null || request.getItems() == null) return ResponseEntity.badRequest().body(Map.of("error", "Cart is empty or invalid."));
+            List<Long> productIds = request.getItems().stream().map(OrderRequest.OrderItemRequest::getProductId).toList();
+            List<Integer> quantities = request.getItems().stream().map(OrderRequest.OrderItemRequest::getQuantity).toList();
+            return ResponseEntity.ok(checkoutPricingService.quote(productIds, quantities, request.getCouponCode()));
+        } catch (IllegalArgumentException exception) {
+            return ResponseEntity.badRequest().body(Map.of("error", exception.getMessage()));
+        }
+    }
 
     /**
      * Lấy danh sách lịch sử đơn hàng của người dùng hiện tại đang đăng nhập.
@@ -140,7 +169,6 @@ public class OrderController {
             products.put(request.getKey(), product);
         }
 
-        BigDecimal totalAmount = BigDecimal.ZERO;
         for (OrderRequest.OrderItemRequest itemReq : orderRequest.getItems()) {
             Product product = products.get(itemReq.getProductId());
 
@@ -151,18 +179,38 @@ public class OrderController {
             item.setUnitPrice(product.getPrice());
             order.getItems().add(item);
 
-            totalAmount = totalAmount.add(product.getPrice().multiply(new BigDecimal(itemReq.getQuantity())));
+        }
+        CheckoutPricingService.Quote quote;
+        try {
+            quote = checkoutPricingService.calculate(requestedQuantities, products, orderRequest.getCouponCode(), true);
+        } catch (IllegalArgumentException exception) {
+            return ResponseEntity.badRequest().body(Map.of("error", exception.getMessage()));
         }
 
         requestedQuantities.forEach((productId, quantity) -> {
             Product product = products.get(productId);
-            product.setStockQuantity(product.getStockQuantity() - quantity);
+            int stockBefore = product.getStockQuantity();
+            int stockAfter = stockBefore - quantity;
+            product.setStockQuantity(stockAfter);
         });
 
-        BigDecimal shippingFee = totalAmount.compareTo(new BigDecimal("10.00")) > 0 ? BigDecimal.ZERO : new BigDecimal("0.95");
-        totalAmount = totalAmount.add(shippingFee).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal totalAmount = quote.total();
+        order.setCouponCode(orderRequest.getCouponCode());
+        order.setDiscountAmount(quote.totalDiscount());
         order.setTotalAmount(totalAmount);
         orderRepository.save(order);
+        OrderStatusHistory initialHistory = new OrderStatusHistory();
+        initialHistory.setOrderId(order.getId());
+        initialHistory.setStatus("pending");
+        initialHistory.setNote("Order placed");
+        initialHistory.setChangedBy(user.getId());
+        orderStatusHistoryRepository.save(initialHistory);
+        requestedQuantities.forEach((productId, quantity) -> {
+            Product product = products.get(productId);
+            int stockAfter = product.getStockQuantity();
+            inventoryMovementService.record(product, "ORDER_PLACED", quantity, stockAfter + quantity, stockAfter,
+                    "ORDER", order.getId(), "Stock reserved for checkout", user.getId());
+        });
         log.info("Order created orderId={} userId={} itemCount={} total={}", order.getId(), user.getId(), order.getItems().size(), totalAmount);
 
         return ResponseEntity.ok(Map.of(
@@ -179,6 +227,28 @@ public class OrderController {
         return orderRepository.findByIdAndUserId(id, userDetails.getId())
                 .<ResponseEntity<?>>map(order -> ResponseEntity.ok(toOrderDetail(order)))
                 .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    @PostMapping("/{id}/confirm-received")
+    @Transactional
+    public ResponseEntity<?> confirmOrderReceived(@PathVariable Long id, Authentication authentication) {
+        UserDetailsImpl userDetails = (UserDetailsImpl) authentication.getPrincipal();
+        Order order = orderRepository.findByIdAndUserIdForUpdate(id, userDetails.getId()).orElse(null);
+        if (order == null) return ResponseEntity.notFound().build();
+        if (!"delivered".equalsIgnoreCase(order.getStatus())) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Only delivered orders can be confirmed as received."));
+        }
+        if (order.getCustomerReceivedAt() == null) {
+            order.setCustomerReceivedAt(java.time.LocalDateTime.now());
+            orderRepository.save(order);
+            OrderStatusHistory history = new OrderStatusHistory();
+            history.setOrderId(order.getId());
+            history.setStatus("received");
+            history.setNote("Customer confirmed delivery");
+            history.setChangedBy(userDetails.getId());
+            orderStatusHistoryRepository.save(history);
+        }
+        return ResponseEntity.ok(Map.of("customer_received_at", order.getCustomerReceivedAt()));
     }
 
     private Map<String, Object> toOrderDetail(Order order) {
@@ -206,6 +276,19 @@ public class OrderController {
         detail.put("payment_method", order.getPaymentMethod());
         detail.put("payment_expiry", order.getPaymentExpiry());
         detail.put("created_at", order.getCreatedAt());
+        detail.put("customer_received_at", order.getCustomerReceivedAt());
+        detail.put("tracking_carrier", order.getTrackingCarrier());
+        detail.put("tracking_number", order.getTrackingNumber());
+        detail.put("tracking_url", order.getTrackingUrl());
+        detail.put("coupon_code", order.getCouponCode());
+        detail.put("discount_amount", order.getDiscountAmount());
+        detail.put("status_history", orderStatusHistoryRepository.findByOrderIdOrderByCreatedAtAsc(order.getId()).stream().map(history -> {
+            Map<String, Object> event = new LinkedHashMap<>();
+            event.put("status", history.getStatus());
+            event.put("note", history.getNote());
+            event.put("created_at", history.getCreatedAt());
+            return event;
+        }).toList());
         detail.put("items", items);
         return detail;
     }

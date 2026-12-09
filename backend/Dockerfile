@@ -8,6 +8,7 @@ RUN mvn clean package -DskipTests -B
 FROM eclipse-temurin:17-jre-alpine
 WORKDIR /app
 RUN addgroup -S stilo && adduser -S stilo -G stilo
+RUN mkdir -p /app/uploads && chown stilo:stilo /app/uploads
 COPY --from=build /app/target/*.jar app.jar
 USER stilo
 EXPOSE 8080

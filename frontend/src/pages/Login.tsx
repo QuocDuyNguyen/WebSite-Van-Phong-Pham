@@ -24,7 +24,7 @@ export default function Login() {
         login(data.token, data.user);
         navigate('/profile');
       } else {
-        setError(data.error || 'Login failed');
+        setError(data.message || 'Invalid email or password.');
       }
     } catch (err) {
       setError('Network error');
