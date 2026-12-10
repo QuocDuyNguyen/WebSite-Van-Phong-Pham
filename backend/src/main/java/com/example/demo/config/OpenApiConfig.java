@@ -17,7 +17,7 @@ public class OpenApiConfig {
                 .info(new Info()
                         .title("Stilo API")
                         .version("1.0.0")
-                        .description("Stationery commerce API with JWT authentication and role-based access control."))
+                        .description("Stationery commerce API with Clerk token validation and database-backed role access."))
                 .addSecurityItem(new SecurityRequirement().addList(schemeName))
                 .components(new Components().addSecuritySchemes(schemeName,
                         new SecurityScheme()

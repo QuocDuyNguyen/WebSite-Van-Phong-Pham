@@ -1,32 +1,33 @@
 import { motion } from 'motion/react';
-import { Trash2, Plus, Minus, ArrowRight, CreditCard, Truck } from 'lucide-react';
+import { Trash2, Plus, Minus, ArrowRight, CreditCard, Truck, ShoppingBag } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
+import SafeProductImage from '../components/SafeProductImage';
 
 export default function Cart() {
   const { cartItems, updateQuantity, removeFromCart, subtotal, shipping, total } = useCart();
 
   return (
-    <div className="pt-32 pb-24 max-w-7xl mx-auto px-8">
-      <h1 className="text-5xl font-bold text-[#1A237E] mb-12">Your Shopping Bag</h1>
+    <div className="mx-auto max-w-7xl px-4 pb-24 pt-28 sm:px-8">
+      <h1 className="mb-8 text-4xl font-bold text-[#1A237E] sm:mb-12 sm:text-5xl">Your Shopping Bag</h1>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-16">
+      <div className="grid min-w-0 grid-cols-1 gap-8 lg:grid-cols-3 lg:gap-12">
         {/* Items List */}
         <div className="lg:col-span-2 space-y-8">
+          {cartItems.length === 0 && <div className="flex min-h-72 flex-col items-center justify-center rounded-3xl border border-dashed border-outline-variant/40 bg-white px-6 py-12 text-center"><div className="flex h-14 w-14 items-center justify-center rounded-full bg-surface-container-low text-primary"><ShoppingBag className="h-7 w-7" /></div><h2 className="mt-5 text-2xl font-bold text-[#1A237E]">Your bag is empty</h2><p className="mt-2 max-w-sm text-on-surface-variant">Discover thoughtful stationery and studio tools for your next project.</p><Link to="/shop" className="mt-6 inline-flex items-center gap-2 rounded-full bg-primary px-6 py-3 font-bold text-on-primary hover:bg-primary-dim">Continue shopping <ArrowRight className="h-4 w-4" /></Link></div>}
           {cartItems.map((item) => (
             <motion.div 
               layout
               key={item.id}
-              className="flex gap-8 p-6 bg-white rounded-3xl border border-outline-variant/10"
+              className="flex flex-col gap-5 rounded-3xl border border-outline-variant/10 bg-white p-4 sm:flex-row sm:gap-8 sm:p-6"
             >
-              <div className="w-32 h-32 rounded-2xl overflow-hidden bg-surface">
-                <img src={item.image_url} alt={item.name} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+              <div className="h-28 w-28 shrink-0 overflow-hidden rounded-2xl bg-surface sm:h-32 sm:w-32">
+                <SafeProductImage src={item.image_url} alt={item.name} className="h-full w-full object-cover" />
               </div>
               <div className="flex-1 flex flex-col justify-between">
                 <div className="flex justify-between">
                   <div>
                     <h3 className="text-xl font-bold text-on-surface mb-1">{item.name}</h3>
-                    <p className="text-sm text-on-surface-variant">Color: <span className="font-bold text-primary">{item.color}</span></p>
                   </div>
                   <p className="text-xl font-headline font-semibold">${item.price.toFixed(2)}</p>
                 </div>
@@ -48,7 +49,7 @@ export default function Cart() {
             </motion.div>
           ))}
 
-          <div className="p-8 bg-secondary-container/30 rounded-3xl flex items-center gap-6">
+          {cartItems.length > 0 && <div className="flex items-center gap-4 rounded-3xl bg-secondary-container/30 p-5 sm:gap-6 sm:p-8">
             <div className="w-12 h-12 bg-secondary rounded-full flex items-center justify-center text-on-primary">
               <Truck className="w-6 h-6" />
             </div>
@@ -56,12 +57,12 @@ export default function Cart() {
               <p className="font-bold text-secondary">{subtotal > 10 ? "You've unlocked free shipping!" : 'Free shipping on orders over $10'}</p>
               <p className="text-sm text-secondary/70">{subtotal > 10 ? 'Shipping for this order is $0.' : 'Orders of $10 or less have a $0.95 shipping fee.'}</p>
             </div>
-          </div>
+          </div>}
         </div>
 
         {/* Summary */}
         <div className="space-y-8">
-          <div className="bg-white rounded-[2.5rem] p-10 border border-outline-variant/10 shadow-xl shadow-primary/5">
+          <div className="rounded-[2rem] border border-outline-variant/10 bg-white p-6 shadow-xl shadow-primary/5 sm:p-8 lg:p-10">
             <h2 className="text-2xl font-bold text-[#1A237E] mb-8">Order Summary</h2>
             <div className="space-y-4 mb-8">
               <div className="flex justify-between text-on-surface-variant">
@@ -78,7 +79,7 @@ export default function Cart() {
               </div>
             </div>
 
-            <Link to="/checkout" className="w-full bg-primary text-on-primary py-5 rounded-full font-bold flex items-center justify-center gap-3 hover:bg-primary-dim transition-all hover:scale-[1.02] active:scale-95">
+            <Link to={cartItems.length ? '/checkout' : '/shop'} aria-disabled={cartItems.length === 0} onClick={event => { if (!cartItems.length) event.preventDefault(); }} className={`w-full rounded-full py-4 font-bold flex items-center justify-center gap-3 transition-all ${cartItems.length ? 'bg-primary text-on-primary hover:bg-primary-dim hover:scale-[1.02] active:scale-95' : 'cursor-not-allowed bg-surface-container-low text-on-surface-variant'}`}>
               Proceed to Checkout <ArrowRight className="w-5 h-5" />
             </Link>
 

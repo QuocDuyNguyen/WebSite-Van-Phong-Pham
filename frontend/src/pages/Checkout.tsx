@@ -1,3 +1,4 @@
+import { authenticatedFetch } from '../services/authenticatedFetch';
 import { useState, useEffect } from 'react';
 import { motion } from 'motion/react';
 import { ChevronRight, CreditCard, Truck, ShieldCheck, ArrowLeft, CheckCircle2 } from 'lucide-react';
@@ -6,6 +7,7 @@ import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import { AlertCircle } from 'lucide-react';
 import { validatePayment, maskCardNumber } from '../utils/paymentValidation';
+import SafeProductImage from '../components/SafeProductImage';
 
 export default function Checkout() {
   const [step, setStep] = useState(1);
@@ -38,7 +40,7 @@ export default function Checkout() {
     if (!cartItems.length) { setPricingQuote(null); return; }
     const refreshQuote = async () => {
       try {
-        const response = await fetch('/api/orders/quote', {
+        const response = await authenticatedFetch('/api/orders/quote', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` },
           body: JSON.stringify({ items: cartItems.map(item => ({ product_id: item.id, quantity: item.quantity })), coupon_code: coupon?.code || null })
@@ -54,7 +56,7 @@ export default function Checkout() {
     setCouponMessage('');
     setCoupon(null);
     try {
-      const response = await fetch('/api/orders/quote', {
+      const response = await authenticatedFetch('/api/orders/quote', {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` },
         body: JSON.stringify({ items: cartItems.map(item => ({ product_id: item.id, quantity: item.quantity })), coupon_code: couponCode })
       });
@@ -128,7 +130,7 @@ export default function Checkout() {
 
     if (paymentMethod === 'momo') {
       try {
-        const res = await fetch('/api/payment/momo/create-order', {
+        const res = await authenticatedFetch('/api/payment/momo/create-order', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ amount: checkoutTotal, cartItems })
@@ -165,7 +167,7 @@ export default function Checkout() {
         sessionStorage.setItem(checkoutKeyStorage, checkoutKey);
       }
 
-      const res = await fetch('/api/orders', {
+      const res = await authenticatedFetch('/api/orders', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -202,9 +204,18 @@ export default function Checkout() {
     }
   };
 
+  if (cartItems.length === 0) {
+    return <main className="mx-auto flex min-h-[65vh] max-w-3xl flex-col items-center justify-center px-5 pt-24 text-center">
+      <div className="flex h-16 w-16 items-center justify-center rounded-full bg-surface-container-low text-primary"><Truck className="h-8 w-8" /></div>
+      <h1 className="mt-5 text-3xl font-bold text-[#1A237E]">Your bag is empty</h1>
+      <p className="mt-2 text-on-surface-variant">Add something to your bag before you start checkout.</p>
+      <Link to="/shop" className="mt-6 inline-flex items-center gap-2 rounded-full bg-primary px-6 py-3 font-bold text-on-primary">Continue shopping <ChevronRight className="h-4 w-4" /></Link>
+    </main>;
+  }
+
   return (
-    <div className="pt-32 pb-24 max-w-7xl mx-auto px-8">
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-16">
+    <div className="mx-auto max-w-7xl px-4 pb-24 pt-28 sm:px-8">
+      <div className="grid min-w-0 grid-cols-1 gap-8 lg:grid-cols-3 lg:gap-12">
         {/* Main Checkout Flow */}
         <div className="lg:col-span-2">
           <div className="flex items-center gap-4 mb-12">
@@ -467,8 +478,8 @@ export default function Checkout() {
                 <div className="space-y-6 text-left">
                   {cartItems.map(item => (
                     <div key={item.id} className="flex gap-4">
-                      <div className="w-16 h-16 rounded-xl overflow-hidden bg-surface shrink-0">
-                        <img src={item.image_url} alt={item.name} className="w-full h-full object-cover" />
+                        <div className="h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-surface">
+                          <SafeProductImage src={item.image_url} alt={item.name} className="h-full w-full object-cover" />
                       </div>
                       <div className="flex-1">
                         <p className="font-bold text-sm text-on-surface">{item.name}</p>

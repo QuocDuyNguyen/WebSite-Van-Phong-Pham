@@ -35,7 +35,7 @@ public class AdminPromotionController {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("id", combo.getId()); row.put("name", combo.getName()); row.put("discount_type", combo.getDiscountType());
             row.put("discount_value", combo.getDiscountValue()); row.put("used_count", combo.getUsedCount()); row.put("max_uses", combo.getMaxUses());
-            row.put("active", combo.isActive()); row.put("product_names", combo.getProducts().stream().map(Product::getName).toList());
+            row.put("active", combo.isActive()); row.put("expires_at", combo.getExpiresAt()); row.put("product_names", combo.getProducts().stream().map(Product::getName).toList());
             return row;
         }).toList();
         List<Map<String, Object>> groups = categoryPromotionRepository.findAllWithCategory().stream().map(promotion -> {
@@ -43,7 +43,7 @@ public class AdminPromotionController {
             row.put("id", promotion.getId()); row.put("name", promotion.getName()); row.put("category_id", promotion.getCategory().getId());
             row.put("category_name", promotion.getCategory().getName()); row.put("minimum_quantity", promotion.getMinimumQuantity());
             row.put("discount_type", promotion.getDiscountType()); row.put("discount_value", promotion.getDiscountValue());
-            row.put("used_count", promotion.getUsedCount()); row.put("max_uses", promotion.getMaxUses()); row.put("active", promotion.isActive());
+            row.put("used_count", promotion.getUsedCount()); row.put("max_uses", promotion.getMaxUses()); row.put("active", promotion.isActive()); row.put("expires_at", promotion.getExpiresAt());
             return row;
         }).toList();
         return Map.of("combos", combos, "category_promotions", groups);

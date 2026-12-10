@@ -9,7 +9,7 @@ export default function AdminRoute({ children }: { children: React.ReactNode }) 
     return <div className="min-h-screen flex items-center justify-center">Loading...</div>;
   }
 
-  if (!user || user.role !== 'admin') {
+  if (!user || !['admin', 'manager'].includes(user.role)) {
     return <Navigate to="/profile" replace />;
   }
 

@@ -45,7 +45,7 @@ import lombok.extern.slf4j.Slf4j;
 @CrossOrigin(origins = "*", maxAge = 3600)
 @RestController
 @RequestMapping("/api/admin")
-@PreAuthorize("hasAuthority('admin')")
+@PreAuthorize("hasAnyAuthority('admin', 'manager')")
 @Slf4j
 public class AdminController {
 
@@ -79,6 +79,7 @@ public class AdminController {
     private static final int LOW_STOCK_THRESHOLD = 5;
 
     @GetMapping("/coupons")
+    @PreAuthorize("hasAuthority('admin')")
     public ResponseEntity<List<Coupon>> getCoupons() { return ResponseEntity.ok(couponRepository.findAll()); }
 
     @Data
@@ -94,6 +95,7 @@ public class AdminController {
     }
 
     @PostMapping("/coupons")
+    @PreAuthorize("hasAuthority('admin')")
     public ResponseEntity<?> createCoupon(@RequestBody CouponRequest request) {
         if (request.getCode() == null || request.getCode().isBlank() || request.getCode().trim().length() > 50
                 || request.getDiscountValue() == null || request.getDiscountValue().signum() <= 0
@@ -224,15 +226,15 @@ public class AdminController {
         Order order = orderRepository.findByIdForUpdate(id).orElse(null);
         if (order == null) return ResponseEntity.notFound().build();
         String status = order.getStatus() == null ? "" : order.getStatus().toLowerCase();
-        if (!Set.of("shipped", "delivered").contains(status)) {
-            return ResponseEntity.badRequest().body(Map.of("error", "Tracking details can only be added to shipped or delivered orders."));
+        if (!Set.of("pending", "paid", "shipped").contains(status)) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Tracking details can only be updated for pending, paid, or shipped orders."));
         }
 
         String carrier = request == null ? null : trimToNull(request.getCarrier());
         String trackingNumber = request == null ? null : trimToNull(request.getTrackingNumber());
         String trackingUrl = request == null ? null : trimToNull(request.getTrackingUrl());
-        if ((carrier == null) != (trackingNumber == null)) {
-            return ResponseEntity.badRequest().body(Map.of("error", "Carrier and tracking number must be provided together."));
+        if (carrier == null || trackingNumber == null) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Carrier and tracking number are required."));
         }
         if ((carrier != null && carrier.length() > 100) || (trackingNumber != null && trackingNumber.length() > 100)
                 || (trackingUrl != null && trackingUrl.length() > 500)) {
@@ -243,6 +245,10 @@ public class AdminController {
                 URI uri = URI.create(trackingUrl);
                 if (!Set.of("http", "https").contains(uri.getScheme() == null ? "" : uri.getScheme().toLowerCase()) || uri.getHost() == null) {
                     return ResponseEntity.badRequest().body(Map.of("error", "Tracking URL must be an absolute HTTP or HTTPS URL."));
+                }
+                String host = uri.getHost().toLowerCase();
+                if (host.equals("example.com") || host.endsWith(".example.com")) {
+                    return ResponseEntity.badRequest().body(Map.of("error", "Example.com is a placeholder domain. Enter the carrier's real tracking URL."));
                 }
             } catch (IllegalArgumentException exception) {
                 return ResponseEntity.badRequest().body(Map.of("error", "Tracking URL is invalid."));

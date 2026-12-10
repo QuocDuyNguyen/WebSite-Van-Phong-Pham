@@ -5,9 +5,10 @@
 Requirements: Docker Desktop with Docker Compose.
 
 1. Copy `.env.example` to `.env`.
-2. Replace `MYSQL_ROOT_PASSWORD`, `DB_PASSWORD`, and `JWT_SECRET` in `.env`.
-3. To enable account verification and password reset email, set `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, and `MAIL_PASSWORD`. Registration is disabled until SMTP is configured. Use an app password for providers such as Gmail.
-4. Start the full stack:
+2. Set `MYSQL_ROOT_PASSWORD` and `DB_PASSWORD` in `.env`.
+3. Set `CLERK_ISSUER` and `VITE_CLERK_PUBLISHABLE_KEY` from the Clerk development instance configured for Stilo. The publishable key is public and is embedded in the frontend image; never put a Clerk secret key in Vite variables.
+4. Clerk handles account creation, email verification, sign-in, and password reset. The backend links verified Clerk email addresses to existing SQL users and keeps their order history and database roles.
+5. Start the full stack:
 
 ```bash
 docker compose up --build
@@ -27,6 +28,16 @@ docker compose down
 
 Use `docker compose down -v` only when the MySQL data volume should also be deleted.
 Product uploads are kept in the `stilo_uploads` Docker volume. Do not remove volumes if uploaded images should be retained.
+
+## Product image correction
+
+The product image correction is in `data/migrations/20261209_fix_product_images.sql`. After importing an existing database dump, apply the migration once:
+
+```bash
+docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --protocol=TCP -h 127.0.0.1 -uroot "$MYSQL_DATABASE"' < data/migrations/20261209_fix_product_images.sql
+```
+
+The corrected product photos are served from `frontend/public/images/`.
 
 ## Local development
 
@@ -77,15 +88,15 @@ Admins can create coupons with `POST /api/admin/coupons`; customers can preview 
 
 ## Account email
 
-Verification and password reset links expire after 30 minutes. Database rows store token hashes only. Configure SMTP environment variables before enabling registration. Login throttling and account email request limits are per backend instance.
+Authentication, email verification, and password reset are handled by Clerk. SQL stores the Clerk user ID alongside existing customer records; no order or review rows are migrated.
 
 ## Product image uploads
 
 Admin uploads accept JPEG/PNG images up to 5 MB. Docker Compose stores them in `stilo_uploads`; set `UPLOAD_DIR` to choose a different local directory.
 
-## Swagger JWT
+## Swagger authentication
 
-1. Call `POST /api/auth/login`.
-2. Copy the returned token.
+1. Sign in to Stilo in the browser.
+2. In that tab's developer console, run `await window.Clerk.session.getToken()` and copy the returned token.
 3. Open Swagger UI and choose **Authorize**.
-4. Paste the JWT token. Swagger sends it as a Bearer token.
+4. Paste the token as a Bearer token. The API validates its Clerk issuer and signature.

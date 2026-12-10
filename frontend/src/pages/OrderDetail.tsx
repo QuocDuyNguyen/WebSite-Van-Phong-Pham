@@ -1,119 +1,291 @@
-import { useEffect, useState } from 'react';
+import { authenticatedFetch } from '../services/authenticatedFetch';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, MapPin, Package, CreditCard, Star, CheckCircle2, LoaderCircle, Truck, ExternalLink } from 'lucide-react';
+import { ArrowLeft, CalendarDays, Check, CheckCircle2, Circle, CreditCard, ExternalLink, Info, LoaderCircle, MapPin, Package, Star, Truck } from 'lucide-react';
+import SafeProductImage from '../components/SafeProductImage';
+import { isUsableTrackingUrl } from '../utils/trackingUrl';
+
+type OrderItem = {
+  id: number;
+  quantity: number;
+  unit_price: number | string;
+  product: { id: number; name: string; image_url?: string; category_name?: string };
+};
+
+type OrderReview = {
+  id: number;
+  product_id?: number;
+  productId?: number;
+  rating: number;
+  comment?: string;
+  created_at?: string;
+  createdAt?: string;
+};
+
+const formatDate = (value?: string, withTime = false) => {
+  if (!value) return '—';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('en-US', withTime
+    ? { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }
+    : { year: 'numeric', month: 'short', day: 'numeric' });
+};
 
 export default function OrderDetail() {
   const { id } = useParams();
   const [order, setOrder] = useState<any>(null);
-  const [reviews, setReviews] = useState<any[]>([]);
+  const [reviews, setReviews] = useState<OrderReview[]>([]);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [actionError, setActionError] = useState('');
   const [receiptLoading, setReceiptLoading] = useState(false);
   const [reviewSubmitting, setReviewSubmitting] = useState<number | null>(null);
-  const [reviewError, setReviewError] = useState('');
   const [reviewDrafts, setReviewDrafts] = useState<Record<number, { rating: number; comment: string }>>({});
 
-  useEffect(() => {
-    const loadOrder = async () => {
-      try {
-        const response = await fetch(`/api/orders/${id}`, {
-          headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
-        });
-        if (!response.ok) throw new Error('Order not found');
-        setOrder(await response.json());
-        const reviewResponse = await fetch(`/api/reviews/order/${id}`, {
-          headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
-        });
-        if (reviewResponse.ok) setReviews(await reviewResponse.json());
-      } catch {
-        setError('Không tìm thấy đơn hàng hoặc bạn không có quyền xem đơn này.');
-      }
-    };
-    loadOrder();
+  const loadOrder = useCallback(async (signal?: AbortSignal) => {
+    const token = localStorage.getItem('token');
+    const [orderResponse, reviewsResponse] = await Promise.all([
+      authenticatedFetch(`/api/orders/${id}`, { headers: { Authorization: `Bearer ${token}` }, signal }),
+      authenticatedFetch(`/api/reviews/order/${id}`, { headers: { Authorization: `Bearer ${token}` }, signal }).catch(() => null)
+    ]);
+    if (!orderResponse.ok) throw new Error('We could not load this order. It may not exist or may belong to another account.');
+    const orderData = await orderResponse.json();
+    setOrder(orderData);
+    if (reviewsResponse?.ok) {
+      const reviewData = await reviewsResponse.json();
+      setReviews(Array.isArray(reviewData) ? reviewData : []);
+    }
   }, [id]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    setError('');
+    loadOrder(controller.signal)
+      .catch(requestError => {
+        if (requestError.name !== 'AbortError') setError(requestError.message || 'We could not load this order.');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [loadOrder]);
 
   const confirmReceived = async () => {
     setReceiptLoading(true);
-    setReviewError('');
+    setActionError('');
     try {
-      const response = await fetch(`/api/orders/${id}/confirm-received`, {
+      const response = await authenticatedFetch(`/api/orders/${id}/confirm-received`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
       });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || 'Unable to confirm receipt.');
-      setOrder((current: any) => ({ ...current, customer_received_at: data.customer_received_at }));
+      if (!response.ok) throw new Error(data.error || data.message || 'Unable to confirm receipt.');
+      await loadOrder();
     } catch (requestError: any) {
-      setReviewError(requestError.message || 'Unable to confirm receipt.');
+      setActionError(requestError.message || 'Unable to confirm receipt.');
     } finally {
       setReceiptLoading(false);
     }
   };
 
   const submitReview = async (productId: number) => {
-    const draft = reviewDrafts[productId] || { rating: 5, comment: '' };
+    const draft = reviewDrafts[productId] || { rating: 0, comment: '' };
+    if (draft.rating < 1 || draft.rating > 5) {
+      setActionError('Choose a rating from 1 to 5 stars before submitting.');
+      return;
+    }
     setReviewSubmitting(productId);
-    setReviewError('');
+    setActionError('');
     try {
-      const response = await fetch(`/api/reviews/order/${id}`, {
+      const response = await authenticatedFetch(`/api/reviews/order/${id}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` },
         body: JSON.stringify({ product_id: productId, rating: draft.rating, comment: draft.comment })
       });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || 'Unable to submit your review.');
-      setReviews((current: any[]) => [data, ...current]);
+      if (!response.ok) throw new Error(data.error || data.message || 'Unable to submit your review.');
+      const normalizedReview = {
+        ...data,
+        product_id: data.product_id ?? data.productId ?? productId,
+        created_at: data.created_at ?? data.createdAt
+      };
+      setReviews(current => [normalizedReview, ...current.filter(review => (review.product_id ?? review.productId) !== productId)]);
     } catch (requestError: any) {
-      setReviewError(requestError.message || 'Unable to submit your review.');
+      setActionError(requestError.message || 'Unable to submit your review.');
     } finally {
       setReviewSubmitting(null);
     }
   };
 
-  if (error) return <div className="pt-32 pb-24 max-w-4xl mx-auto px-8 text-center"><p className="text-red-600 font-bold">{error}</p><Link to="/profile" className="inline-block mt-6 text-primary font-bold">Quay lại đơn hàng</Link></div>;
-  if (!order) return <div className="pt-32 pb-24 text-center font-bold text-on-surface-variant">Đang tải chi tiết đơn hàng...</div>;
+  const orderItems: OrderItem[] = order?.items || [];
+  const financials = useMemo(() => {
+    if (!order) return { subtotal: 0, discount: 0, shipping: 0, total: 0 };
+    const subtotal = orderItems.reduce((sum, item) => sum + Number(item.unit_price) * Number(item.quantity), 0);
+    const discount = Number(order.discount_amount || 0);
+    const total = Number(order.total_amount || 0);
+    const shipping = Math.max(0, total - subtotal + discount);
+    return { subtotal, discount, shipping, total };
+  }, [order, orderItems]);
+
+  const status = String(order?.status || '').toLowerCase();
+  const received = Boolean(order?.customer_received_at);
+  const statusHistory = order?.status_history || [];
+  const timeline = [
+    { label: 'Order placed', statuses: ['pending'] },
+    { label: 'Processing', statuses: ['paid'] },
+    { label: 'Shipped', statuses: ['shipped'] },
+    { label: received ? 'Received' : 'Delivered', statuses: ['delivered', 'received'] }
+  ];
+  const rankByStatus: Record<string, number> = { pending: 0, paid: 1, shipped: 2, delivered: 3 };
+  const currentRank = status === 'cancelled' ? -1 : rankByStatus[status] ?? 0;
+
+  if (loading) {
+    return <div className="mx-auto flex min-h-[55vh] max-w-7xl items-center justify-center px-6 pt-28 text-on-surface-variant"><LoaderCircle className="mr-3 h-5 w-5 animate-spin" />Loading order details…</div>;
+  }
+
+  if (error || !order) {
+    return <div className="mx-auto max-w-3xl px-6 pb-24 pt-32 text-center"><p role="alert" className="font-semibold text-red-700">{error || 'We could not load this order.'}</p><Link to="/profile" className="mt-6 inline-flex items-center gap-2 rounded-full bg-primary px-5 py-3 font-bold text-on-primary"><ArrowLeft className="h-4 w-4" />Back to orders</Link></div>;
+  }
 
   return (
-    <div className="pt-32 pb-24 max-w-4xl mx-auto px-8">
-      <Link to="/profile" className="inline-flex items-center gap-2 text-sm font-bold text-primary mb-8"><ArrowLeft className="w-4 h-4" /> Quay lại đơn hàng</Link>
-      <div className="bg-white rounded-3xl border border-outline-variant/10 p-6 md:p-10 shadow-lg shadow-primary/5">
-        <div className="flex flex-wrap justify-between gap-4 border-b border-outline-variant/10 pb-6 mb-6">
-          <div><p className="text-sm text-on-surface-variant">Mã đơn hàng</p><h1 className="text-3xl font-bold text-[#1A237E]">#{order.id}</h1><p className="mt-1 text-sm text-on-surface-variant">{new Date(order.created_at).toLocaleString('vi-VN')}</p></div>
-          <span className="h-fit px-4 py-2 rounded-full bg-primary/10 text-primary text-xs font-bold uppercase tracking-widest">{order.status}</span>
+    <div className="mx-auto max-w-[1500px] px-4 pb-20 pt-24 sm:px-6 lg:px-9">
+      <nav aria-label="Breadcrumb" className="mb-5 flex flex-wrap items-center gap-2 text-xs font-semibold text-on-surface-variant sm:text-sm">
+        <Link to="/profile" className="hover:text-primary">Account</Link><span aria-hidden="true">›</span><Link to="/profile" className="hover:text-primary">Orders</Link><span aria-hidden="true">›</span><span className="text-on-surface">Order #{order.id}</span>
+      </nav>
+
+      <header className="relative isolate mb-7 overflow-hidden rounded-[1.75rem] bg-[#f7f1eb]">
+        <img src="/images/order-stationery-banner.png" alt="Indigo notebook and fountain pen" className="absolute inset-0 -z-10 h-full w-full object-cover object-center" />
+        <div className="min-h-[160px] px-6 py-7 sm:min-h-[180px] sm:px-9 sm:py-8">
+          <p className="text-xs font-bold uppercase tracking-[0.18em] text-primary">Your purchase</p>
+          <h1 className="mt-1 font-serif text-4xl font-bold tracking-tight text-[#1a1c54] sm:text-5xl">Order Details</h1>
+          <p className="mt-2 max-w-xl text-sm text-[#3f4059] sm:text-base">Your order, delivery progress, and product reviews in one place.</p>
         </div>
-        {order.status === 'delivered' && !order.customer_received_at && <div className="mb-8 rounded-2xl border border-emerald-200 bg-emerald-50 p-5"><div className="flex flex-wrap items-center justify-between gap-4"><div><p className="font-bold text-emerald-950">Has your order arrived?</p><p className="mt-1 text-sm text-emerald-800">Confirm receipt to unlock product reviews.</p></div><button type="button" onClick={confirmReceived} disabled={receiptLoading} className="inline-flex items-center gap-2 rounded-full bg-emerald-700 px-5 py-3 text-sm font-bold text-white transition hover:bg-emerald-800 disabled:opacity-60">{receiptLoading ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}{receiptLoading ? 'Confirming…' : 'Confirm receipt'}</button></div></div>}
-        {order.customer_received_at && <div className="mb-8 flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-5 py-4 text-sm font-semibold text-emerald-900"><CheckCircle2 className="h-5 w-5" /> Receipt confirmed · You can review the products below.</div>}
-        {reviewError && <div role="alert" className="mb-6 rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">{reviewError}</div>}
-        {order.tracking_number && <section className="mb-8 rounded-2xl border border-primary/10 bg-primary/5 p-5"><div className="flex items-start gap-3"><Truck className="mt-0.5 h-5 w-5 shrink-0 text-primary" /><div className="min-w-0 flex-1"><h2 className="font-bold text-xl text-[#1A237E]">Shipment tracking</h2><p className="mt-2 text-sm text-on-surface-variant">Carrier: <span className="font-semibold text-on-surface">{order.tracking_carrier}</span></p><p className="mt-1 break-all text-sm text-on-surface-variant">Tracking number: <span className="font-semibold text-on-surface">{order.tracking_number}</span></p>{/^https?:\/\//i.test(order.tracking_url || '') && <a href={order.tracking_url} target="_blank" rel="noreferrer" className="mt-3 inline-flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-bold text-white hover:bg-primary-dim">Track shipment <ExternalLink className="h-4 w-4" /></a>}</div></div></section>}
-        <section className="mb-8 rounded-2xl border border-outline-variant/10 bg-surface-container-low p-5">
-          <h2 className="font-bold text-xl text-[#1A237E]">Order tracking</h2>
-          <div className="mt-5 space-y-4">{(order.status_history || []).length > 0 ? order.status_history.map((event: any, index: number) => {
-            const label = event.status === 'received' ? 'Receipt confirmed' : `${event.status.charAt(0).toUpperCase()}${event.status.slice(1)}`;
-            const isFinal = ['delivered', 'received'].includes(event.status);
-            const isCancelled = event.status === 'cancelled';
-            return <div key={`${event.status}-${event.created_at}-${index}`} className="flex gap-3"><div className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${isCancelled ? 'bg-red-100 text-red-700' : isFinal ? 'bg-emerald-100 text-emerald-700' : 'bg-primary/10 text-primary'}`}>{isFinal ? <CheckCircle2 className="h-4 w-4" /> : <Package className="h-4 w-4" />}</div><div className="min-w-0 flex-1 border-b border-outline-variant/10 pb-4 last:border-0"><div className="flex flex-wrap items-center justify-between gap-2"><p className="font-bold text-on-surface">{label}</p><time className="text-xs text-on-surface-variant">{event.created_at ? new Date(event.created_at).toLocaleString('en-US') : ''}</time></div>{event.note && <p className="mt-1 text-sm text-on-surface-variant">{event.note}</p>}</div></div>;
-          }) : <div className="flex gap-3"><div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary"><Package className="h-4 w-4" /></div><div><p className="font-bold text-on-surface">{order.status.charAt(0).toUpperCase() + order.status.slice(1)}</p><p className="mt-1 text-xs text-on-surface-variant">Order placed · {new Date(order.created_at).toLocaleString('en-US')}</p></div></div>}</div>
-        </section>
-        <h2 className="font-bold text-xl text-[#1A237E] mb-4">Sản phẩm đã đặt</h2>
-        <div className="space-y-4">
-          {order.items.map((item: any) => {
-            const productId = item.product.id;
-            const existingReview = reviews.find((review: any) => review.product_id === productId);
-            const draft = reviewDrafts[productId] || { rating: 5, comment: '' };
-            return <div key={item.id} className="rounded-2xl bg-surface-container-low p-4">
-              <div className="flex items-center gap-4">
-                <img src={item.product.image_url} alt={item.product.name} className="h-16 w-16 rounded-xl object-cover" />
-                <div className="min-w-0 flex-1"><p className="font-bold">{item.product.name}</p><p className="text-sm text-on-surface-variant">{item.product.category_name} · Quantity: {item.quantity}</p></div>
-                <p className="font-bold text-primary">${(Number(item.unit_price) * item.quantity).toFixed(2)}</p>
-              </div>
-              {existingReview ? <div className="mt-4 rounded-xl border border-amber-200 bg-white p-4"><div className="flex items-center gap-1 text-amber-600">{Array.from({ length: existingReview.rating }, (_, index) => <Star key={index} className="h-4 w-4 fill-current" />)}<span className="ml-2 text-sm font-bold text-on-surface">Your review</span></div>{existingReview.comment && <p className="mt-2 text-sm text-on-surface-variant">{existingReview.comment}</p>}</div> : order.customer_received_at ? <div className="mt-4 rounded-xl border border-outline-variant/10 bg-white p-4"><p className="text-sm font-bold text-[#1A237E]">Rate this product</p><div className="mt-2 flex gap-1" role="radiogroup" aria-label={`Rating for ${item.product.name}`}>{[1, 2, 3, 4, 5].map(value => <button key={value} type="button" onClick={() => setReviewDrafts(current => ({ ...current, [productId]: { ...draft, rating: value } }))} aria-label={`${value} star${value === 1 ? '' : 's'}`} className="rounded p-1 text-amber-500"><Star className={`h-5 w-5 ${value <= draft.rating ? 'fill-current' : ''}`} /></button>)}</div><textarea value={draft.comment} onChange={event => setReviewDrafts(current => ({ ...current, [productId]: { ...draft, comment: event.target.value } }))} maxLength={2000} rows={3} placeholder="Share what you think (optional)" className="mt-3 w-full resize-y rounded-xl border border-outline-variant/20 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20" /><div className="mt-3 flex items-center justify-between gap-3"><span className="text-xs text-on-surface-variant">{draft.comment.length}/2000</span><button type="button" onClick={() => submitReview(productId)} disabled={reviewSubmitting === productId} className="rounded-full bg-primary px-4 py-2 text-sm font-bold text-on-primary hover:bg-primary-dim disabled:opacity-60">{reviewSubmitting === productId ? 'Submitting…' : 'Submit review'}</button></div></div> : null}
-            </div>;
-          })}
-        </div>
-        <div className="mt-8 grid md:grid-cols-2 gap-6 text-sm">
-          <div className="flex gap-3"><MapPin className="w-5 h-5 text-primary shrink-0" /><div><p className="font-bold">Địa chỉ giao hàng</p><p className="text-on-surface-variant mt-1">{order.shipping_address}</p></div></div>
-          <div className="flex gap-3"><CreditCard className="w-5 h-5 text-primary shrink-0" /><div><p className="font-bold">Thanh toán</p><p className="text-on-surface-variant mt-1">{order.payment_method || 'Chưa cập nhật'}</p></div></div>
-        </div>
-        <div className="mt-8 pt-6 border-t border-outline-variant/10 flex justify-between items-center"><span className="flex items-center gap-2 font-bold"><Package className="w-5 h-5 text-primary" /> Tổng cộng</span><span className="text-3xl font-bold text-primary">${Number(order.total_amount).toFixed(2)}</span></div>
+      </header>
+
+      <div className="grid min-w-0 gap-7 lg:grid-cols-[minmax(0,1fr)_22rem] xl:gap-9">
+        <main className="min-w-0 space-y-6">
+          <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-outline-variant/20 bg-white px-5 py-5 shadow-sm sm:px-7">
+            <div>
+              <h2 className="font-serif text-2xl font-bold text-[#1a1c54]">Order #{order.id}</h2>
+              <p className="mt-1 flex items-center gap-2 text-sm text-on-surface-variant"><CalendarDays className="h-4 w-4" />Placed {formatDate(order.created_at)}</p>
+            </div>
+            <span className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-bold capitalize ${status === 'cancelled' ? 'bg-red-50 text-red-700' : status === 'delivered' ? 'bg-emerald-50 text-emerald-800' : 'bg-primary/10 text-primary'}`}>
+              {status === 'delivered' ? <Truck className="h-4 w-4" /> : status === 'cancelled' ? <Info className="h-4 w-4" /> : <Package className="h-4 w-4" />}{status}
+            </span>
+          </section>
+
+          {status === 'delivered' && !received && (
+            <section className="flex flex-col gap-4 rounded-2xl border border-emerald-200 bg-emerald-50 px-5 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-7">
+              <div><h2 className="font-bold text-emerald-950">Has your order arrived?</h2><p className="mt-1 text-sm text-emerald-800">Confirm receipt to unlock a review for each product in this order.</p></div>
+              <button type="button" onClick={confirmReceived} disabled={receiptLoading} className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full bg-emerald-800 px-5 py-3 text-sm font-bold text-white transition hover:bg-emerald-900 disabled:cursor-wait disabled:opacity-60">
+                {receiptLoading ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}{receiptLoading ? 'Confirming…' : 'Confirm receipt'}
+              </button>
+            </section>
+          )}
+          {received && <div role="status" className="flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-5 py-4 text-sm font-semibold text-emerald-900"><CheckCircle2 className="h-5 w-5 shrink-0" />Receipt confirmed on {formatDate(order.customer_received_at)}. You can review products from this order.</div>}
+          {status === 'cancelled' && <div className="rounded-2xl border border-red-200 bg-red-50 px-5 py-4 text-sm font-semibold text-red-800">This order was cancelled. Reviews are not available for cancelled orders.</div>}
+          {actionError && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">{actionError}</p>}
+
+          <section className="rounded-2xl border border-outline-variant/20 bg-white p-5 shadow-sm sm:p-7">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="font-serif text-2xl font-bold text-[#1a1c54]">Delivery progress</h2>
+              {order.tracking_number && isUsableTrackingUrl(order.tracking_url) && <a href={order.tracking_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm font-bold text-primary hover:underline">Track package <ExternalLink className="h-3.5 w-3.5" /></a>}
+            </div>
+            {status === 'cancelled' ? (
+              <div className="mt-5 flex items-center gap-3 rounded-xl bg-red-50 p-4 text-red-800"><Info className="h-5 w-5" /><span className="font-semibold">Order cancelled</span></div>
+            ) : (
+              <ol className="mt-7 grid grid-cols-4">
+                {timeline.map((step, index) => {
+                  const complete = currentRank >= index;
+                  const preferredStatuses = index === 3 && received ? ['received', 'delivered'] : step.statuses;
+                  const event = preferredStatuses.map(value => statusHistory.find((entry: any) => String(entry.status).toLowerCase() === value)).find(Boolean);
+                  return <li key={step.label} className="relative min-w-0 text-center">
+                    {index > 0 && <span aria-hidden="true" className={`absolute right-1/2 top-3 h-0.5 w-full -translate-y-1/2 ${complete ? 'bg-primary' : 'bg-outline-variant/40'}`} />}
+                    <span className={`relative mx-auto flex h-7 w-7 items-center justify-center rounded-full ${complete ? 'bg-primary text-white' : 'border-2 border-outline-variant/50 bg-white text-on-surface-variant'}`}>
+                      {complete ? <Check className="h-4 w-4" /> : <Circle className="h-3 w-3" />}
+                    </span>
+                    <span className={`mt-2 block px-0.5 text-[10px] font-bold sm:text-xs ${complete ? 'text-[#1a1c54]' : 'text-on-surface-variant'}`}>{step.label}</span>
+                    <span className="mt-1 block px-0.5 text-[9px] text-on-surface-variant sm:text-[11px]">{event?.created_at ? formatDate(event.created_at) : complete && index === 0 ? formatDate(order.created_at) : ''}</span>
+                  </li>;
+                })}
+              </ol>
+            )}
+            {order.tracking_number && <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-outline-variant/20 pt-4 text-sm"><Truck className="h-5 w-5 text-primary" /><span className="font-bold text-on-surface">Tracking</span><span className="text-on-surface-variant">{order.tracking_carrier || 'Carrier pending'}</span><span className="break-all font-semibold text-on-surface">{order.tracking_number}</span>{isUsableTrackingUrl(order.tracking_url) ? <a href={order.tracking_url} target="_blank" rel="noreferrer" aria-label="Open carrier tracking page" className="inline-flex items-center gap-1 font-bold text-primary hover:underline">Track package <ExternalLink className="h-3.5 w-3.5" /></a> : order.tracking_url && <span className="text-on-surface-variant">Tracking link unavailable</span>}</div>}
+          </section>
+
+          <section className="rounded-2xl border border-outline-variant/20 bg-white p-4 shadow-sm sm:p-6">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 px-1">
+              <h2 className="font-serif text-2xl font-bold text-[#1a1c54]">Purchased items</h2>
+              {received && <span className="inline-flex items-center gap-2 rounded-full bg-surface-container-low px-3 py-2 text-xs font-semibold text-on-surface-variant"><Info className="h-4 w-4 shrink-0" />One review per purchased product</span>}
+            </div>
+            <div className="space-y-4">
+              {orderItems.map(item => {
+                const productId = item.product.id;
+                const existingReview = reviews.find(review => Number(review.product_id ?? review.productId) === productId);
+                const draft = reviewDrafts[productId] || { rating: 0, comment: '' };
+                return <article key={item.id} className="rounded-2xl border border-outline-variant/15 bg-[#fdfcfa] p-4 sm:p-5">
+                  <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-start">
+                    <div className="h-28 w-28 shrink-0 overflow-hidden rounded-xl bg-surface-container-low sm:h-36 sm:w-36">
+                      <SafeProductImage src={item.product.image_url} alt={item.product.name} className="h-full w-full object-cover" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0"><h3 className="font-serif text-xl font-bold text-[#1a1c54]">{item.product.name}</h3><p className="mt-1 text-sm text-on-surface-variant">{item.product.category_name || 'Stilo collection'} · Qty {item.quantity}</p></div>
+                        <p className="shrink-0 font-bold text-[#1a1c54]">${(Number(item.unit_price) * Number(item.quantity)).toFixed(2)}</p>
+                      </div>
+
+                      {existingReview ? (
+                        <div className="mt-4 rounded-xl border border-emerald-200 bg-white p-4">
+                          <div className="flex flex-wrap items-center justify-between gap-2"><span className="inline-flex items-center gap-2 text-sm font-bold text-emerald-800"><CheckCircle2 className="h-4 w-4" />Review submitted</span><span className="text-xs text-on-surface-variant">{formatDate(existingReview.created_at ?? existingReview.createdAt)}</span></div>
+                          <div className="mt-2 flex items-center gap-1 text-amber-600" aria-label={`${existingReview.rating} out of 5 stars`}>{Array.from({ length: 5 }, (_, index) => <Star key={index} className={`h-4 w-4 ${index < existingReview.rating ? 'fill-current' : 'text-outline-variant'}`} />)}<span className="ml-2 text-sm font-bold text-on-surface">{existingReview.rating}/5</span></div>
+                          {existingReview.comment && <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-on-surface-variant">{existingReview.comment}</p>}
+                        </div>
+                      ) : received && status !== 'cancelled' ? (
+                        <form className="mt-4 rounded-xl border border-outline-variant/15 bg-white p-4 sm:p-5" onSubmit={event => { event.preventDefault(); void submitReview(productId); }}>
+                          <div><h4 className="font-bold text-[#1a1c54]">Write a review</h4><p className="mt-1 text-sm text-on-surface-variant">Share your thoughts about this product.</p></div>
+                          <fieldset className="mt-3">
+                            <legend className="sr-only">Choose a rating from one to five stars</legend>
+                            <div className="flex flex-wrap items-center gap-1" role="radiogroup" aria-label={`Rating for ${item.product.name}`}>
+                              {[1, 2, 3, 4, 5].map(value => <button key={value} type="button" role="radio" aria-checked={draft.rating === value} aria-label={`${value} star${value === 1 ? '' : 's'}`} onClick={() => setReviewDrafts(current => ({ ...current, [productId]: { ...draft, rating: value } }))} className="rounded p-1 text-amber-600 transition hover:scale-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"><Star className={`h-6 w-6 ${value <= draft.rating ? 'fill-current' : ''}`} /></button>)}
+                              <span className="ml-2 text-xs text-on-surface-variant">{draft.rating > 0 ? `${draft.rating} of 5` : 'Select a rating (1–5 stars)'}</span>
+                            </div>
+                          </fieldset>
+                          <label className="mt-3 block"><span className="sr-only">Your review comment</span><textarea value={draft.comment} onChange={event => setReviewDrafts(current => ({ ...current, [productId]: { ...draft, comment: event.target.value } }))} maxLength={2000} rows={3} placeholder="What did you think? Share your experience with this product…" className="w-full resize-y rounded-xl border border-outline-variant/25 px-3 py-3 text-sm leading-relaxed text-on-surface placeholder:text-on-surface-variant/70 focus:outline-none focus:ring-2 focus:ring-primary/25" /></label>
+                          <div className="mt-3 flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between"><span className="text-xs text-on-surface-variant">{draft.comment.length}/2000 characters · Comment optional</span><button type="submit" disabled={draft.rating < 1 || reviewSubmitting === productId} className="inline-flex items-center justify-center gap-2 rounded-full bg-primary px-5 py-3 text-sm font-bold text-on-primary transition hover:bg-primary-dim disabled:cursor-not-allowed disabled:opacity-50">{reviewSubmitting === productId && <LoaderCircle className="h-4 w-4 animate-spin" />}{reviewSubmitting === productId ? 'Submitting…' : 'Submit review'}</button></div>
+                        </form>
+                      ) : status === 'delivered' ? (
+                        <div className="mt-4 flex items-center gap-2 rounded-xl bg-surface-container-low px-4 py-3 text-sm text-on-surface-variant"><Info className="h-4 w-4 shrink-0" />Confirm receipt above to write your review.</div>
+                      ) : null}
+                    </div>
+                  </div>
+                </article>;
+              })}
+              {orderItems.length === 0 && <p className="rounded-xl bg-surface-container-low p-6 text-center text-on-surface-variant">No purchased items were found for this order.</p>}
+            </div>
+          </section>
+        </main>
+
+        <aside className="min-w-0 space-y-5 lg:sticky lg:top-24 lg:self-start">
+          <section className="rounded-2xl border border-outline-variant/20 bg-white p-5 shadow-sm sm:p-6">
+            <h2 className="font-serif text-2xl font-bold text-[#1a1c54]">Order summary</h2>
+            <dl className="mt-5 space-y-3 text-sm">
+              <div className="flex justify-between gap-3 text-on-surface-variant"><dt>Subtotal ({orderItems.length} {orderItems.length === 1 ? 'item' : 'items'})</dt><dd className="font-semibold text-on-surface">${financials.subtotal.toFixed(2)}</dd></div>
+              {financials.discount > 0 && <div className="flex justify-between gap-3 text-on-surface-variant"><dt>{order.coupon_code ? `Discount · ${order.coupon_code}` : 'Discount'}</dt><dd className="font-semibold text-emerald-700">−${financials.discount.toFixed(2)}</dd></div>}
+              <div className="flex justify-between gap-3 text-on-surface-variant"><dt>Shipping</dt><dd className={`font-semibold ${financials.shipping === 0 ? 'text-emerald-700' : 'text-on-surface'}`}>{financials.shipping === 0 ? 'FREE' : `$${financials.shipping.toFixed(2)}`}</dd></div>
+              <div className="flex justify-between gap-3 border-t border-outline-variant/20 pt-4 text-lg font-bold text-[#1a1c54]"><dt>Total</dt><dd>${financials.total.toFixed(2)}</dd></div>
+            </dl>
+          </section>
+
+          <section className="rounded-2xl border border-outline-variant/20 bg-white p-5 shadow-sm sm:p-6">
+            <h2 className="font-serif text-2xl font-bold text-[#1a1c54]">Delivery details</h2>
+            <div className="mt-5 space-y-5 text-sm">
+              <div className="flex gap-3"><MapPin className="mt-0.5 h-5 w-5 shrink-0 text-primary" /><div className="min-w-0"><p className="font-bold text-on-surface">Shipping address</p><p className="mt-1 whitespace-pre-wrap break-words leading-relaxed text-on-surface-variant">{order.shipping_address || 'No address provided'}</p></div></div>
+              <div className="flex gap-3"><CalendarDays className="mt-0.5 h-5 w-5 shrink-0 text-primary" /><div><p className="font-bold text-on-surface">{received ? 'Received on' : status === 'delivered' ? 'Delivered' : 'Order date'}</p><p className="mt-1 text-on-surface-variant">{formatDate(received ? order.customer_received_at : order.created_at)}</p></div></div>
+              <div className="flex gap-3"><CreditCard className="mt-0.5 h-5 w-5 shrink-0 text-primary" /><div className="min-w-0"><p className="font-bold text-on-surface">Payment method</p><p className="mt-1 break-words text-on-surface-variant">{order.payment_method || 'Not provided'}</p></div></div>
+              {order.tracking_carrier && <div className="flex gap-3"><Truck className="mt-0.5 h-5 w-5 shrink-0 text-primary" /><div className="min-w-0"><p className="font-bold text-on-surface">Carrier</p><p className="mt-1 break-words text-on-surface-variant">{order.tracking_carrier}</p>{order.tracking_number && <p className="mt-1 break-all text-on-surface-variant">{order.tracking_number}</p>}</div></div>}
+            </div>
+          </section>
+        </aside>
       </div>
     </div>
   );

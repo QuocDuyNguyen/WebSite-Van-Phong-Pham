@@ -1,0 +1,823 @@
+<?xml version='1.0' encoding='utf-8'?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.29.xsd">
+  <changeSet id="20261210-01-create-categories" author="stilo">
+    <preConditions onFail="MARK_RAN">
+      <not>
+        <tableExists tableName="categories" />
+      </not>
+    </preConditions>
+    <createTable tableName="categories">
+      <column name="id" type="BIGINT" autoIncrement="true">
+        <constraints primaryKey="true" nullable="false" />
+      </column>
+      <column name="name" type="VARCHAR(100)">
+        <constraints nullable="false" />
+      </column>
+      <column name="description" type="TEXT" />
+      <column name="image_url" type="VARCHAR(500)" />
+    </createTable>
+  </changeSet>
+  <changeSet id="20261210-02-create-products" author="stilo">
+    <preConditions onFail="MARK_RAN">
+      <not>
+        <tableExists tableName="products" />
+      </not>
+    </preConditions>
+    <createTable tableName="products">
+      <column name="id" type="BIGINT" autoIncrement="true">
+        <constraints primaryKey="true" nullable="false" />
+      </column>
+      <column name="category_id" type="BIGINT" />
+      <column name="name" type="VARCHAR(255)">
+        <constraints nullable="false" />
+      </column>
+      <column name="description" type="TEXT" />
+      <column name="price" type="DECIMAL(10,2)">
+        <constraints nullable="false" />
+      </column>
+      <column name="stock_quantity" type="INT" defaultValueNumeric="0" />
+      <column name="rating" type="DECIMAL(2,1)" defaultValueNumeric="0.0" />
+      <column name="image_url" type="VARCHAR(500)" />
+      <column name="created_at" type="TIMESTAMP" defaultValueComputed="CURRENT_TIMESTAMP" />
+    </createTable>
+    <addForeignKeyConstraint baseTableName="products" baseColumnNames="category_id" constraintName="fk_products_category" referencedTableName="categories" referencedColumnNames="id" onDelete="SET NULL" />
+  </changeSet>
+  <changeSet id="20261210-03-seed-categories" author="stilo">
+    <preConditions onFail="MARK_RAN">
+      <tableIsEmpty tableName="categories" />
+    </preConditions>
+    <insert tableName="categories">
+      <column name="id" valueNumeric="1" />
+      <column name="name" value="Archival Paper" />
+      <column name="description" value="Premium paper for long-lasting writing" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1457369804613-52c61a468e7d?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="categories">
+      <column name="id" valueNumeric="2" />
+      <column name="name" value="Fine Writing" />
+      <column name="description" value="Exceptional fountain pens and ink" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1583485088034-697b5bc54ccd?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="categories">
+      <column name="id" valueNumeric="3" />
+      <column name="name" value="Studio Tools" />
+      <column name="description" value="Essentials for the modern studio" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1516962215378-7fa2e137ae93?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+  </changeSet>
+  <changeSet id="20261210-04-seed-products" author="stilo">
+    <preConditions onFail="MARK_RAN">
+      <tableIsEmpty tableName="products" />
+    </preConditions>
+    <insert tableName="products">
+      <column name="id" valueNumeric="1" />
+      <column name="category_id" valueNumeric="1" />
+      <column name="name" value="The Vellum Series Notebook" />
+      <column name="description" value="Sổ tay giấy vellum 120gsm cao cấp, bìa vải linen dệt tay của Nhật Bản. Không thấm mực nhòe." />
+      <column name="price" valueNumeric="28.00" />
+      <column name="stock_quantity" valueNumeric="50" />
+      <column name="rating" valueNumeric="4.9" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1544816155-12df9643f363?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="2" />
+      <column name="category_id" valueNumeric="1" />
+      <column name="name" value="Linen Sketchbook Classic" />
+      <column name="description" value="Sổ vẽ phác thảo bìa thô linen tự nhiên, ruột giấy mỹ thuật dày 200gsm chuyên dụng cho màu nước." />
+      <column name="price" valueNumeric="34.00" />
+      <column name="stock_quantity" valueNumeric="30" />
+      <column name="rating" valueNumeric="4.9" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1531346878377-a5be20888e57?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="3" />
+      <column name="category_id" valueNumeric="1" />
+      <column name="name" value="Linen Sketchbook" />
+      <column name="description" value="Textured linen cover with heavyweight paper." />
+      <column name="price" valueNumeric="34.00" />
+      <column name="stock_quantity" valueNumeric="30" />
+      <column name="rating" valueNumeric="4.9" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1531346878377-a5be20888e57?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="4" />
+      <column name="category_id" valueNumeric="1" />
+      <column name="name" value="Handmade Deckle Edge Paper Set" />
+      <column name="description" value="Bộ 50 tờ giấy thủ công viền xơ tự nhiên, sản xuất từ sợi bông hữu cơ mềm mại." />
+      <column name="price" valueNumeric="18.00" />
+      <column name="stock_quantity" valueNumeric="50" />
+      <column name="rating" valueNumeric="4.7" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1457369804613-52c61a468e7d?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="5" />
+      <column name="category_id" valueNumeric="1" />
+      <column name="name" value="Leather Traveler Journal" />
+      <column name="description" value="Sổ tay lữ hành bìa da thật nguyên tấm, có thể thay ruột giấy dễ dàng khi viết hết." />
+      <column name="price" valueNumeric="65.00" />
+      <column name="stock_quantity" valueNumeric="25" />
+      <column name="rating" valueNumeric="5.0" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1517842645767-c639042777db?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="6" />
+      <column name="category_id" valueNumeric="1" />
+      <column name="name" value="Stilo Blank Grid Pad" />
+      <column name="description" value="Xấp giấy ghi chú kẻ lưới Grid tháo rời, giấy 100gsm mượt mà thích hợp cho phác thảo kiến trúc." />
+      <column name="price" valueNumeric="12.00" />
+      <column name="stock_quantity" valueNumeric="80" />
+      <column name="rating" valueNumeric="4.6" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1457369804613-52c61a468e7d?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="7" />
+      <column name="category_id" valueNumeric="1" />
+      <column name="name" value="Premium Letter Writing Set" />
+      <column name="description" value="Bộ giấy viết thư bao gồm 20 tờ giấy gân bông cao cấp và 10 phong bì lót lụa sang trọng." />
+      <column name="price" valueNumeric="22.00" />
+      <column name="stock_quantity" valueNumeric="40" />
+      <column name="rating" valueNumeric="4.8" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1506784983877-45594efa4cbe?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="8" />
+      <column name="category_id" valueNumeric="1" />
+      <column name="name" value="Minimalist Kraft Notebook" />
+      <column name="description" value="Sổ tay bìa giấy Kraft thân thiện môi trường, ruột giấy ngà chống mỏi mắt." />
+      <column name="price" valueNumeric="9.50" />
+      <column name="stock_quantity" valueNumeric="200" />
+      <column name="rating" valueNumeric="4.5" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1516962215378-7fa2e137ae93?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="9" />
+      <column name="category_id" valueNumeric="1" />
+      <column name="name" value="Daily Gratitude Journal" />
+      <column name="description" value="Sổ tay ghi chép lòng biết ơn hàng ngày, bìa dập chữ nổi kim loại mạ vàng lấp lánh." />
+      <column name="price" valueNumeric="26.00" />
+      <column name="stock_quantity" valueNumeric="45" />
+      <column name="rating" valueNumeric="4.9" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1456735190827-d1262f71b8a3?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="10" />
+      <column name="category_id" valueNumeric="1" />
+      <column name="name" value="Waterproof Pocket Notepad" />
+      <column name="description" value="Sổ tay bỏ túi chống thấm nước tuyệt đối, lý tưởng cho những chuyến đi dã ngoại hoặc khảo sát." />
+      <column name="price" valueNumeric="15.00" />
+      <column name="stock_quantity" valueNumeric="60" />
+      <column name="rating" valueNumeric="4.7" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1531346878377-a5be20888e57?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="11" />
+      <column name="category_id" valueNumeric="1" />
+      <column name="name" value="Softcover Velvet Notebook" />
+      <column name="description" value="Sổ tay bìa nhung mịn màng quý phái, màu đỏ Burgundy thời thượng, ruột giấy kẻ ngang." />
+      <column name="price" valueNumeric="29.00" />
+      <column name="stock_quantity" valueNumeric="35" />
+      <column name="rating" valueNumeric="4.8" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1512820790803-83ca734da794?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="12" />
+      <column name="category_id" valueNumeric="1" />
+      <column name="name" value="Archival Ledger Book" />
+      <column name="description" value="Sổ cái kế toán kiểu cổ điển, bìa bọc da góc vải canvas dày dặn, giấy kẻ dòng chính xác." />
+      <column name="price" valueNumeric="45.00" />
+      <column name="stock_quantity" valueNumeric="15" />
+      <column name="rating" valueNumeric="4.9" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1456735190827-d1262f71b8a3?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="13" />
+      <column name="category_id" valueNumeric="1" />
+      <column name="name" value="Japanese Washi Paper Pack" />
+      <column name="description" value="Gói 30 tờ giấy Washi truyền thống Nhật Bản với họa tiết hoa anh đào vẽ tay." />
+      <column name="price" valueNumeric="19.00" />
+      <column name="stock_quantity" valueNumeric="55" />
+      <column name="rating" valueNumeric="4.8" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1457369804613-52c61a468e7d?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="14" />
+      <column name="category_id" valueNumeric="1" />
+      <column name="name" value="Classic Music Staff Notebook" />
+      <column name="description" value="Sổ chép nhạc chuyên dụng với các dòng kẻ khuông nhạc rõ nét, khoảng cách tiêu chuẩn." />
+      <column name="price" valueNumeric="16.50" />
+      <column name="stock_quantity" valueNumeric="40" />
+      <column name="rating" valueNumeric="4.6" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1506784983877-45594efa4cbe?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="15" />
+      <column name="category_id" valueNumeric="1" />
+      <column name="name" value="Weekly Planner Desk Pad" />
+      <column name="description" value="Tấm lịch tuần để bàn tháo rời từng tờ, giấy 120gsm dày dặn giúp sắp xếp lịch trình khoa học." />
+      <column name="price" valueNumeric="21.00" />
+      <column name="stock_quantity" valueNumeric="75" />
+      <column name="rating" valueNumeric="4.7" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1506784983877-45594efa4cbe?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="16" />
+      <column name="category_id" valueNumeric="1" />
+      <column name="name" value="Faux Leather Dotted Notebook" />
+      <column name="description" value="Sổ tay chấm dot-grid bìa da PU cao cấp mềm mại, có dây thun cài và túi phụ phía sau bìa." />
+      <column name="price" valueNumeric="18.50" />
+      <column name="stock_quantity" valueNumeric="110" />
+      <column name="rating" valueNumeric="4.5" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1512820790803-83ca734da794?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="17" />
+      <column name="category_id" valueNumeric="1" />
+      <column name="name" value="Calligraphy Practice Pad" />
+      <column name="description" value="Tập giấy luyện chữ calligraphy chuyên nghiệp, kẻ sẵn góc nghiêng 55 độ tiêu chuẩn." />
+      <column name="price" valueNumeric="14.00" />
+      <column name="stock_quantity" valueNumeric="95" />
+      <column name="rating" valueNumeric="4.8" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1513364776144-60967b0f800f?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="18" />
+      <column name="category_id" valueNumeric="1" />
+      <column name="name" value="Vintage Scrapbook Album" />
+      <column name="description" value="Album lưu bút dán ảnh kiểu cổ điển, ruột giấy kraft đen dày dặn kèm góc dán ảnh." />
+      <column name="price" valueNumeric="38.00" />
+      <column name="stock_quantity" valueNumeric="20" />
+      <column name="rating" valueNumeric="4.9" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1517842645767-c639042777db?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="19" />
+      <column name="category_id" valueNumeric="1" />
+      <column name="name" value="Luxury Gilt Edge Notebook" />
+      <column name="description" value="Sổ tay mạ viền vàng 24K sang trọng, bìa da dập vân da cá sấu vương giả." />
+      <column name="price" valueNumeric="55.00" />
+      <column name="stock_quantity" valueNumeric="18" />
+      <column name="rating" valueNumeric="5.0" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1544816155-12df9643f363?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="20" />
+      <column name="category_id" valueNumeric="1" />
+      <column name="name" value="Recycled Cotton Stationery Set" />
+      <column name="description" value="Bộ văn phòng phẩm sinh thái từ bông tái chế, hoàn toàn không chất tẩy trắng độc hại." />
+      <column name="price" valueNumeric="25.00" />
+      <column name="stock_quantity" valueNumeric="50" />
+      <column name="rating" valueNumeric="4.6" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1457369804613-52c61a468e7d?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="21" />
+      <column name="category_id" valueNumeric="1" />
+      <column name="name" value="Atelier Spiral Sketchbook" />
+      <column name="description" value="Sổ phác thảo gáy lò xo kép chắc chắn, giấy màu kem ấm áp chống lóa mắt." />
+      <column name="price" valueNumeric="17.00" />
+      <column name="stock_quantity" valueNumeric="85" />
+      <column name="rating" valueNumeric="4.7" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1531346878377-a5be20888e57?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="22" />
+      <column name="category_id" valueNumeric="1" />
+      <column name="name" value="Stilo Blank Greeting Cards" />
+      <column name="description" value="Hộp 15 thiệp chúc mừng trơn kèm phong bì, chất liệu giấy gân sần cao cấp của Mỹ." />
+      <column name="price" valueNumeric="20.00" />
+      <column name="stock_quantity" valueNumeric="65" />
+      <column name="rating" valueNumeric="4.8" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1457369804613-52c61a468e7d?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="23" />
+      <column name="category_id" valueNumeric="1" />
+      <column name="name" value="Pocket Black Paper Notebook" />
+      <column name="description" value="Sổ tay ruột giấy đen tuyền huyền bí, thích hợp cho bút gel metallic hoặc mực dạ quang." />
+      <column name="price" valueNumeric="11.00" />
+      <column name="stock_quantity" valueNumeric="90" />
+      <column name="rating" valueNumeric="4.4" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1512820790803-83ca734da794?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="24" />
+      <column name="category_id" valueNumeric="1" />
+      <column name="name" value="Luxury Wedding Guestbook" />
+      <column name="description" value="Sổ ký tên ngày cưới sang trọng, bìa lụa tơ tằm dập nhũ vàng hoa văn cổ điển." />
+      <column name="price" valueNumeric="48.00" />
+      <column name="stock_quantity" valueNumeric="12" />
+      <column name="rating" valueNumeric="4.9" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1456735190827-d1262f71b8a3?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="25" />
+      <column name="category_id" valueNumeric="1" />
+      <column name="name" value="Architect Grid Sketchpad" />
+      <column name="description" value="Bản phác thảo khổ A3 cho kiến trúc sư, lưới grid xanh mờ giúp định hình tỷ lệ bản vẽ." />
+      <column name="price" valueNumeric="32.00" />
+      <column name="stock_quantity" valueNumeric="30" />
+      <column name="rating" valueNumeric="4.8" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1506784983877-45594efa4cbe?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="26" />
+      <column name="category_id" valueNumeric="2" />
+      <column name="name" value="Brass Fountain Pen" />
+      <column name="description" value="Bút máy đồng thau đúc nguyên khối, ngòi mạ vàng 18K chế tác tinh xảo bởi các nghệ nhân." />
+      <column name="price" valueNumeric="120.00" />
+      <column name="stock_quantity" valueNumeric="15" />
+      <column name="rating" valueNumeric="4.8" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1511467687858-23d96c32e4ae?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="27" />
+      <column name="category_id" valueNumeric="2" />
+      <column name="name" value="Classic Obsidian Fountain Pen" />
+      <column name="description" value="Bút máy vỏ đá thủy tinh đen Obsidian bóng bẩy, cơ chế bơm mực piston hiện đại." />
+      <column name="price" valueNumeric="145.00" />
+      <column name="stock_quantity" valueNumeric="10" />
+      <column name="rating" valueNumeric="4.9" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1583485088034-697b5bc54ccd?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="28" />
+      <column name="category_id" valueNumeric="2" />
+      <column name="name" value="Sapphire Blue Calligraphy Pen" />
+      <column name="description" value="Bút viết Calligraphy cao cấp màu xanh lam ngọc, ngòi dẹt hỗ trợ viết chữ Gothic thanh đậm." />
+      <column name="price" valueNumeric="35.00" />
+      <column name="stock_quantity" valueNumeric="40" />
+      <column name="rating" valueNumeric="4.7" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1513364776144-60967b0f800f?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="29" />
+      <column name="category_id" valueNumeric="2" />
+      <column name="name" value="Emerald Green Inkwell" />
+      <column name="description" value="Bình mực thủy tinh sang trọng màu xanh ngọc lục bảo, chống phai màu và kháng nước." />
+      <column name="price" valueNumeric="25.00" />
+      <column name="stock_quantity" valueNumeric="30" />
+      <column name="rating" valueNumeric="4.8" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1516962215378-7fa2e137ae93?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="30" />
+      <column name="category_id" valueNumeric="2" />
+      <column name="name" value="Handcrafted Glass Dip Pen" />
+      <column name="description" value="Bút chấm mực bằng thủy tinh Murano thổi thủ công rực rỡ, ngòi rãnh giữ mực cực tốt." />
+      <column name="price" valueNumeric="42.00" />
+      <column name="stock_quantity" valueNumeric="20" />
+      <column name="rating" valueNumeric="4.9" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1583485088034-697b5bc54ccd?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="31" />
+      <column name="category_id" valueNumeric="2" />
+      <column name="name" value="Rose Gold Fineliner Set" />
+      <column name="description" value="Bộ 4 bút kim vẽ nét mảnh màu vàng hồng thời trang, chống thấm nước, ngòi kim loại siêu bền." />
+      <column name="price" valueNumeric="18.00" />
+      <column name="stock_quantity" valueNumeric="75" />
+      <column name="rating" valueNumeric="4.6" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1513364776144-60967b0f800f?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="32" />
+      <column name="category_id" valueNumeric="2" />
+      <column name="name" value="Charcoal Matte Rollerball Pen" />
+      <column name="description" value="Bút dạ bi vỏ nhôm anode đen nhám sang trọng, mực gel lỏng viết siêu trơn tru." />
+      <column name="price" valueNumeric="55.00" />
+      <column name="stock_quantity" valueNumeric="50" />
+      <column name="rating" valueNumeric="4.7" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1511467687858-23d96c32e4ae?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="33" />
+      <column name="category_id" valueNumeric="2" />
+      <column name="name" value="Scented Autumn Ink Collection" />
+      <column name="description" value="Hộp 3 lọ mực thơm hương mùa thu đặc trưng: Gỗ thông, Quế ấm và Lá khô phong rụng." />
+      <column name="price" valueNumeric="38.00" />
+      <column name="stock_quantity" valueNumeric="25" />
+      <column name="rating" valueNumeric="4.8" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1516962215378-7fa2e137ae93?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="34" />
+      <column name="category_id" valueNumeric="2" />
+      <column name="name" value="Professional Drafting Pencil" />
+      <column name="description" value="Bút chì bấm cơ học chuyên dụng cho vẽ kỹ thuật, vỏ thép cứng cáp, đầu ngòi thu gọn." />
+      <column name="price" valueNumeric="28.00" />
+      <column name="stock_quantity" valueNumeric="60" />
+      <column name="rating" valueNumeric="4.8" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1513364776144-60967b0f800f?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="35" />
+      <column name="category_id" valueNumeric="2" />
+      <column name="name" value="Luxury Quill Writing Set" />
+      <column name="description" value="Bộ bút lông ngỗng cổ điển phong cách hoàng gia Pháp, kèm 1 lọ mực đen và đế cắm đồng." />
+      <column name="price" valueNumeric="68.00" />
+      <column name="stock_quantity" valueNumeric="15" />
+      <column name="rating" valueNumeric="4.9" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1583485088034-697b5bc54ccd?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="36" />
+      <column name="category_id" valueNumeric="2" />
+      <column name="name" value="Carbon Fiber Executive Pen" />
+      <column name="description" value="Bút doanh nhân vỏ sợi carbon siêu nhẹ siêu bền, điểm nhấn mạ chrome bạc sáng loáng." />
+      <column name="price" valueNumeric="95.00" />
+      <column name="stock_quantity" valueNumeric="22" />
+      <column name="rating" valueNumeric="4.9" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1511467687858-23d96c32e4ae?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="37" />
+      <column name="category_id" valueNumeric="2" />
+      <column name="name" value="Pastel Gel Pen Set (12 Colors)" />
+      <column name="description" value="Bộ 12 bút nước màu pastel dịu dàng, viết êm ái trên cả giấy trắng lẫn giấy tối màu." />
+      <column name="price" valueNumeric="16.00" />
+      <column name="stock_quantity" valueNumeric="120" />
+      <column name="rating" valueNumeric="4.5" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1513364776144-60967b0f800f?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="38" />
+      <column name="category_id" valueNumeric="2" />
+      <column name="name" value="Walnut Wood Fountain Pen" />
+      <column name="description" value="Bút máy vỏ gỗ óc chó tự nhiên mộc mạc ấm áp, vân gỗ độc bản cho từng chiếc bút bán ra." />
+      <column name="price" valueNumeric="85.00" />
+      <column name="stock_quantity" valueNumeric="18" />
+      <column name="rating" valueNumeric="4.8" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1583485088034-697b5bc54ccd?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="39" />
+      <column name="category_id" valueNumeric="2" />
+      <column name="name" value="Premium Metallic Brush Pens" />
+      <column name="description" value="Bộ 6 bút cọ thư pháp nhũ ánh kim, mực phủ dày tạo hiệu ứng lấp lánh sang trọng." />
+      <column name="price" valueNumeric="24.00" />
+      <column name="stock_quantity" valueNumeric="80" />
+      <column name="rating" valueNumeric="4.7" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1513364776144-60967b0f800f?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="40" />
+      <column name="category_id" valueNumeric="2" />
+      <column name="name" value="Ebonite Vintage Fountain Pen" />
+      <column name="description" value="Bút máy cao su lưu hóa Ebonite mang phong cách thập niên 1920, ngòi flex dẻo đàn hồi." />
+      <column name="price" valueNumeric="110.00" />
+      <column name="stock_quantity" valueNumeric="8" />
+      <column name="rating" valueNumeric="5.0" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1511467687858-23d96c32e4ae?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="41" />
+      <column name="category_id" valueNumeric="2" />
+      <column name="name" value="Copper Ballpoint Pen" />
+      <column name="description" value="Bút bi xoay vỏ đồng đỏ nguyên chất, tự oxi hóa lên màu đồng rỉ cổ kính theo thời gian sử dụng." />
+      <column name="price" valueNumeric="45.00" />
+      <column name="stock_quantity" valueNumeric="40" />
+      <column name="rating" valueNumeric="4.6" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1511467687858-23d96c32e4ae?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="42" />
+      <column name="category_id" valueNumeric="2" />
+      <column name="name" value="Permanent Archival Document Ink" />
+      <column name="description" value="Lọ mực chống giả mạo chuyên dùng ký văn bản quan trọng, kháng hóa chất tẩy rửa cực cao." />
+      <column name="price" valueNumeric="29.50" />
+      <column name="stock_quantity" valueNumeric="35" />
+      <column name="rating" valueNumeric="4.9" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1516962215378-7fa2e137ae93?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="43" />
+      <column name="category_id" valueNumeric="2" />
+      <column name="name" value="Bespoke Urushi Lacquer Pen" />
+      <column name="description" value="Bút máy sơn mài Urushi truyền thống Nhật Bản, hoàn thiện hoàn toàn thủ công hơn 6 tháng." />
+      <column name="price" valueNumeric="450.00" />
+      <column name="stock_quantity" valueNumeric="3" />
+      <column name="rating" valueNumeric="5.0" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1583485088034-697b5bc54ccd?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="44" />
+      <column name="category_id" valueNumeric="2" />
+      <column name="name" value="Classic Mechanical Lead Set" />
+      <column name="description" value="Bộ ruột ngòi chì graphite 2.0mm chất lượng cao cấp, đầy đủ độ cứng từ 2B đến 6B." />
+      <column name="price" valueNumeric="12.00" />
+      <column name="stock_quantity" valueNumeric="150" />
+      <column name="rating" valueNumeric="4.4" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1513364776144-60967b0f800f?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="45" />
+      <column name="category_id" valueNumeric="2" />
+      <column name="name" value="Pocket Brass Liliput Pen" />
+      <column name="description" value="Bút máy tí hon bằng đồng thau, dài chỉ 9.7cm khi đóng nắp, siêu gọn gàng để mang theo." />
+      <column name="price" valueNumeric="78.00" />
+      <column name="stock_quantity" valueNumeric="20" />
+      <column name="rating" valueNumeric="4.7" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1511467687858-23d96c32e4ae?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="46" />
+      <column name="category_id" valueNumeric="2" />
+      <column name="name" value="Indigo Blue Fountain Pen Ink" />
+      <column name="description" value="Mực bút máy sắc xanh chàm Indigo tự nhiên chiết xuất từ thực vật, êm dịu bảo vệ ngòi bút." />
+      <column name="price" valueNumeric="22.00" />
+      <column name="stock_quantity" valueNumeric="45" />
+      <column name="rating" valueNumeric="4.7" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1516962215378-7fa2e137ae93?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="47" />
+      <column name="category_id" valueNumeric="2" />
+      <column name="name" value="Luxury Leather Dual Pen Sleeve" />
+      <column name="description" value="Bao da bò đựng vừa 2 bút máy sang trọng, lót nhung mềm mại tránh trầy xước vỏ bút." />
+      <column name="price" valueNumeric="36.00" />
+      <column name="stock_quantity" valueNumeric="35" />
+      <column name="rating" valueNumeric="4.8" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1583485088034-697b5bc54ccd?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="48" />
+      <column name="category_id" valueNumeric="2" />
+      <column name="name" value="Ceramic Body Rollerball" />
+      <column name="description" value="Bút dạ vỏ gốm sứ trắng hoa văn xanh lam Cobalt thanh tao, mang nét đẹp gốm sứ truyền thống." />
+      <column name="price" valueNumeric="130.00" />
+      <column name="stock_quantity" valueNumeric="7" />
+      <column name="rating" valueNumeric="4.9" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1511467687858-23d96c32e4ae?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="49" />
+      <column name="category_id" valueNumeric="2" />
+      <column name="name" value="Fine Liner Technical Drawing Set" />
+      <column name="description" value="Bộ 6 bút kim vẽ kỹ thuật nhiều cỡ nét từ 0.05mm đến 0.8mm chuyên cho kiến trúc họa sĩ." />
+      <column name="price" valueNumeric="25.00" />
+      <column name="stock_quantity" valueNumeric="90" />
+      <column name="rating" valueNumeric="4.6" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1513364776144-60967b0f800f?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="50" />
+      <column name="category_id" valueNumeric="2" />
+      <column name="name" value="Shimmering Gold Dust Ink" />
+      <column name="description" value="Lọ mực bút máy chứa bột nhũ vàng 24K siêu mịn, lấp lánh tuyệt đẹp khi viết dưới ánh sáng." />
+      <column name="price" valueNumeric="32.00" />
+      <column name="stock_quantity" valueNumeric="40" />
+      <column name="rating" valueNumeric="4.9" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1516962215378-7fa2e137ae93?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="51" />
+      <column name="category_id" valueNumeric="3" />
+      <column name="name" value="Handmade Brass Envelopes Clip" />
+      <column name="description" value="Kẹp giấy thư bằng đồng thau chạm khắc hoa văn cổ điển, lực kẹp mạnh mẽ vững chắc." />
+      <column name="price" valueNumeric="18.00" />
+      <column name="stock_quantity" valueNumeric="50" />
+      <column name="rating" valueNumeric="4.7" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1457369804613-52c61a468e7d?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="52" />
+      <column name="category_id" valueNumeric="3" />
+      <column name="name" value="Studio Felt Desk Mat" />
+      <column name="description" value="Tấm thảm trải bàn làm việc bằng len dạ Merino tự nhiên dày 4mm ấm áp chống trượt." />
+      <column name="price" valueNumeric="56.00" />
+      <column name="stock_quantity" valueNumeric="50" />
+      <column name="rating" valueNumeric="4.9" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1585776245991-cf89dd7fc73a?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="53" />
+      <column name="category_id" valueNumeric="3" />
+      <column name="name" value="Brass Architect Ruler 30cm" />
+      <column name="description" value="Thước kẻ tam giác kiến trúc sư bằng đồng thau nặng tay, dập thước đo sắc nét không mòn." />
+      <column name="price" valueNumeric="32.00" />
+      <column name="stock_quantity" valueNumeric="4" />
+      <column name="rating" valueNumeric="4.8" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1506784983877-45594efa4cbe?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="54" />
+      <column name="category_id" valueNumeric="3" />
+      <column name="name" value="Vintage Brass Scissors" />
+      <column name="description" value="Kéo cắt giấy thủ công bằng đồng thau mộc mạc, lưỡi thép đúc sắc bén bền bỉ." />
+      <column name="price" valueNumeric="26.00" />
+      <column name="stock_quantity" valueNumeric="30" />
+      <column name="rating" valueNumeric="4.7" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1516962215378-7fa2e137ae93?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="55" />
+      <column name="category_id" valueNumeric="3" />
+      <column name="name" value="Solid Oak Pencil Holder" />
+      <column name="description" value="Hộp cắm bút bằng gỗ sồi nguyên khối vân gỗ tự nhiên sang trọng cho bàn làm việc." />
+      <column name="price" valueNumeric="38.00" />
+      <column name="stock_quantity" valueNumeric="35" />
+      <column name="rating" valueNumeric="4.6" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1516962215378-7fa2e137ae93?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="56" />
+      <column name="category_id" valueNumeric="3" />
+      <column name="name" value="Wax Seal Stamp Kit - Forest" />
+      <column name="description" value="Bộ con dấu sáp và nến chảy hoa văn khu rừng, bao gồm 1 con dấu đồng và 3 thỏi sáp màu." />
+      <column name="price" valueNumeric="45.00" />
+      <column name="stock_quantity" valueNumeric="25" />
+      <column name="rating" valueNumeric="4.9" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1516962215378-7fa2e137ae93?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="57" />
+      <column name="category_id" valueNumeric="3" />
+      <column name="name" value="Desk Organizer Tray Set" />
+      <column name="description" value="Bộ khay gỗ óc chó đa năng sắp xếp tài liệu, kẹp ghim và bút ngăn nắp khoa học." />
+      <column name="price" valueNumeric="85.00" />
+      <column name="stock_quantity" valueNumeric="15" />
+      <column name="rating" valueNumeric="4.8" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1585776245991-cf89dd7fc73a?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="58" />
+      <column name="category_id" valueNumeric="3" />
+      <column name="name" value="Glass Hourglass 30 Minutes" />
+      <column name="description" value="Đồng hồ cát thủy tinh tinh xảo canh giờ 30 phút, cát mịn màu trắng giúp tập trung làm việc." />
+      <column name="price" valueNumeric="29.00" />
+      <column name="stock_quantity" valueNumeric="45" />
+      <column name="rating" valueNumeric="4.7" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1516962215378-7fa2e137ae93?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="59" />
+      <column name="category_id" valueNumeric="3" />
+      <column name="name" value="Antique Brass Paperweight" />
+      <column name="description" value="Cục chặn giấy bằng đồng thau đúc hình la bàn cổ tinh xảo, nặng 300g đầm tay." />
+      <column name="price" valueNumeric="34.00" />
+      <column name="stock_quantity" valueNumeric="28" />
+      <column name="rating" valueNumeric="4.8" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1457369804613-52c61a468e7d?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="60" />
+      <column name="category_id" valueNumeric="3" />
+      <column name="name" value="Studio Desktop Tape Dispenser" />
+      <column name="description" value="Dụng cụ cắt băng keo để bàn bằng gang đúc nặng chắc chắn, phong cách công nghiệp cổ xưa." />
+      <column name="price" valueNumeric="48.00" />
+      <column name="stock_quantity" valueNumeric="20" />
+      <column name="rating" valueNumeric="4.6" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1516962215378-7fa2e137ae93?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="61" />
+      <column name="category_id" valueNumeric="3" />
+      <column name="name" value="Leather Blotter Pad Large" />
+      <column name="description" value="Tấm lót viết da bò thuộc thảo mộc khổ lớn, nâng đỡ ngòi bút viết êm ái tối đa." />
+      <column name="price" valueNumeric="95.00" />
+      <column name="stock_quantity" valueNumeric="12" />
+      <column name="rating" valueNumeric="4.9" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1585776245991-cf89dd7fc73a?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="62" />
+      <column name="category_id" valueNumeric="3" />
+      <column name="name" value="Pocket Brass Pencil Sharpener" />
+      <column name="description" value="Gọt bút chì bỏ túi bằng đồng thau đúc, có thể thay thế lưỡi dao thép siêu tiện lợi." />
+      <column name="price" valueNumeric="16.00" />
+      <column name="stock_quantity" valueNumeric="100" />
+      <column name="rating" valueNumeric="4.5" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1516962215378-7fa2e137ae93?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="63" />
+      <column name="category_id" valueNumeric="3" />
+      <column name="name" value="Rotary Desk Calendar Wood" />
+      <column name="description" value="Lịch vạn niên xoay bằng gỗ và đồng thau, sử dụng trọn đời vô cùng thân thiện môi trường." />
+      <column name="price" valueNumeric="27.00" />
+      <column name="stock_quantity" valueNumeric="60" />
+      <column name="rating" valueNumeric="4.8" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1506784983877-45594efa4cbe?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="64" />
+      <column name="category_id" valueNumeric="3" />
+      <column name="name" value="Studio Canvas Tool Roll" />
+      <column name="description" value="Túi cuộn đựng bút vẽ vải canvas sáp chống thấm mộc mạc, có 10 khe giắt bút đa năng." />
+      <column name="price" valueNumeric="32.00" />
+      <column name="stock_quantity" valueNumeric="45" />
+      <column name="rating" valueNumeric="4.7" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1531346878377-a5be20888e57?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="65" />
+      <column name="category_id" valueNumeric="3" />
+      <column name="name" value="Porcelain Ink Mixing Palette" />
+      <column name="description" value="Đĩa pha mực sứ trắng hình bông hoa 7 cánh, chống bám màu dễ lau chùi sau khi vẽ." />
+      <column name="price" valueNumeric="18.50" />
+      <column name="stock_quantity" valueNumeric="70" />
+      <column name="rating" valueNumeric="4.6" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1513364776144-60967b0f800f?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="66" />
+      <column name="category_id" valueNumeric="3" />
+      <column name="name" value="Vintage Stamp Carousel Holder" />
+      <column name="description" value="Kệ treo con dấu xoay tròn bằng sắt uốn nghệ thuật cổ điển, lưu trữ tối đa 8 con dấu." />
+      <column name="price" valueNumeric="42.00" />
+      <column name="stock_quantity" valueNumeric="15" />
+      <column name="rating" valueNumeric="4.7" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1516962215378-7fa2e137ae93?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="67" />
+      <column name="category_id" valueNumeric="3" />
+      <column name="name" value="Copper Leaf Bookmark Set" />
+      <column name="description" value="Bộ 4 kẹp sách hình lá cây bằng đồng đỏ mỏng nhẹ tinh xảo, phụ kiện sang trọng cho người yêu sách." />
+      <column name="price" valueNumeric="14.00" />
+      <column name="stock_quantity" valueNumeric="200" />
+      <column name="rating" valueNumeric="4.8" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1457369804613-52c61a468e7d?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="68" />
+      <column name="category_id" valueNumeric="3" />
+      <column name="name" value="Walnut Letter Opener" />
+      <column name="description" value="Dao rọc thư bằng gỗ óc chó phối hợp lưỡi đồng thau mài mượt mà, rọc thư nhanh chóng." />
+      <column name="price" valueNumeric="24.00" />
+      <column name="stock_quantity" valueNumeric="40" />
+      <column name="rating" valueNumeric="4.5" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1516962215378-7fa2e137ae93?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="69" />
+      <column name="category_id" valueNumeric="3" />
+      <column name="name" value="Studio Desk Gooseneck Lamp" />
+      <column name="description" value="Đèn bàn làm việc dáng cổ điển gập điều chỉnh hướng, kim loại sơn tĩnh điện xanh rêu quý phái." />
+      <column name="price" valueNumeric="115.00" />
+      <column name="stock_quantity" valueNumeric="8" />
+      <column name="rating" valueNumeric="4.9" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1585776245991-cf89dd7fc73a?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="70" />
+      <column name="category_id" valueNumeric="3" />
+      <column name="name" value="Brass Push Pins Box (50pcs)" />
+      <column name="description" value="Hộp 50 ghim bảng bằng đồng thau đầu tròn sang trọng, đựng trong hộp thiếc retro." />
+      <column name="price" valueNumeric="9.50" />
+      <column name="stock_quantity" valueNumeric="150" />
+      <column name="rating" valueNumeric="4.4" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1457369804613-52c61a468e7d?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="71" />
+      <column name="category_id" valueNumeric="3" />
+      <column name="name" value="Calligraphy Oblique Pen Holder" />
+      <column name="description" value="Cán bút liên kết nghiêng Oblique chất liệu nhựa Acrylic giả cẩm thạch cực kỳ sang trọng." />
+      <column name="price" valueNumeric="36.00" />
+      <column name="stock_quantity" valueNumeric="30" />
+      <column name="rating" valueNumeric="4.8" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1513364776144-60967b0f800f?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="72" />
+      <column name="category_id" valueNumeric="3" />
+      <column name="name" value="Solid Brass Protractor" />
+      <column name="description" value="Thước đo độ bán nguyệt bằng đồng thau dày dặn, vạch khắc sâu vĩnh viễn không phai." />
+      <column name="price" valueNumeric="21.00" />
+      <column name="stock_quantity" valueNumeric="55" />
+      <column name="rating" valueNumeric="4.6" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1506784983877-45594efa4cbe?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="73" />
+      <column name="category_id" valueNumeric="3" />
+      <column name="name" value="Minimalist Wooden Desk Easel" />
+      <column name="description" value="Giá đỡ vẽ tranh phác thảo bằng gỗ thông tự nhiên để bàn, điều chỉnh được nhiều độ nghiêng." />
+      <column name="price" valueNumeric="39.00" />
+      <column name="stock_quantity" valueNumeric="25" />
+      <column name="rating" valueNumeric="4.7" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1513364776144-60967b0f800f?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="74" />
+      <column name="category_id" valueNumeric="3" />
+      <column name="name" value="Wax Melting Copper Spoon" />
+      <column name="description" value="Thìa múc sáp bằng đồng thau kèm tay cầm gỗ cách nhiệt chuyên dụng cho con dấu sáp." />
+      <column name="price" valueNumeric="12.50" />
+      <column name="stock_quantity" valueNumeric="120" />
+      <column name="rating" valueNumeric="4.7" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1516962215378-7fa2e137ae93?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+    <insert tableName="products">
+      <column name="id" valueNumeric="75" />
+      <column name="category_id" valueNumeric="3" />
+      <column name="name" value="Studio Magnifying Glass" />
+      <column name="description" value="Kính lúp phóng đại tay cầm bọc da thật phong cách thám tử, thấu kính thủy tinh quang học sắc nét." />
+      <column name="price" valueNumeric="45.00" />
+      <column name="stock_quantity" valueNumeric="18" />
+      <column name="rating" valueNumeric="4.8" />
+      <column name="image_url" value="https://images.unsplash.com/photo-1516962215378-7fa2e137ae93?auto=format&amp;fit=crop&amp;q=80&amp;w=800" />
+    </insert>
+  </changeSet>
+</databaseChangeLog>

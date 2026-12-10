@@ -10,10 +10,16 @@ import java.util.Optional;
 
 public interface UserRepository extends JpaRepository<User, Long> {
     Optional<User> findByEmail(String email);
+    Optional<User> findByClerkUserId(String clerkUserId);
     Optional<User> findByResetPasswordToken(String resetPasswordToken);
     boolean existsByEmail(String email);
+    java.util.List<User> findAllByOrderByCreatedAtDesc();
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT u FROM User u WHERE u.id = :id")
     Optional<User> findByIdForUpdate(@Param("id") Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT u FROM User u WHERE u.role = :role")
+    java.util.List<User> findAllByRoleForUpdate(@Param("role") String role);
 }

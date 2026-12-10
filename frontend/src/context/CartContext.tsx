@@ -91,6 +91,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       window.location.href = '/login';
       return false;
     }
+    if (user.role === 'admin' || user.role === 'manager') return false;
     const currentItems = cartItemsRef.current;
     const reservedQuantity = currentItems.filter(i => i.id === item.id).reduce((sum, i) => sum + i.quantity, 0);
     if (item.stock_quantity !== undefined && reservedQuantity + item.quantity > item.stock_quantity) {

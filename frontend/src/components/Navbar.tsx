@@ -1,6 +1,7 @@
+import { authenticatedFetch } from '../services/authenticatedFetch';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useEffect, useState, type FormEvent } from 'react';
-import { ShoppingBag, User, Search, Menu, Heart } from 'lucide-react';
+import { ShoppingBag, User, Search, Menu, Heart, X } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 
@@ -11,7 +12,9 @@ export default function Navbar() {
   const [searchParams] = useSearchParams();
   const [wishlistCount, setWishlistCount] = useState(0);
   const [navSearch, setNavSearch] = useState(searchParams.get('search') || '');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const itemCount = new Set(cartItems.map(item => item.id)).size;
+  const isStaff = user?.role === 'admin' || user?.role === 'manager';
 
   useEffect(() => {
     setNavSearch(searchParams.get('search') || '');
@@ -24,17 +27,17 @@ export default function Navbar() {
     } else {
       navigate('/shop');
     }
+    setMobileMenuOpen(false);
   };
 
   useEffect(() => {
     const fetchWishlistCount = () => {
-      const token = localStorage.getItem('token');
-      if (!user || !token) {
+      if (!user) {
         setWishlistCount(0);
         return;
       }
 
-      fetch('/api/wishlists', { headers: { Authorization: `Bearer ${token}` } })
+      authenticatedFetch('/api/wishlists')
         .then(res => res.ok ? res.json() : [])
         .then(data => setWishlistCount(Array.isArray(data) ? data.length : 0))
         .catch(() => setWishlistCount(0));
@@ -46,16 +49,16 @@ export default function Navbar() {
   }, [user]);
   return (
     <nav className="fixed top-0 left-0 right-0 z-50 bg-surface/80 backdrop-blur-md border-b border-outline-variant/10">
-      <div className="max-w-7xl mx-auto px-8 h-20 flex items-center justify-between">
-        <div className="flex items-center gap-12">
-          <Link to="/" className="text-2xl font-bold tracking-tight text-[#1A237E] font-headline">
-            The Atelier
+      <div className="mx-auto flex h-20 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
+        <div className="flex min-w-0 items-center gap-5 lg:gap-12">
+          <Link to={isStaff ? '/shop' : '/'} className="text-2xl font-bold tracking-tight text-[#1A237E] font-headline">
+            Stilo
           </Link>
           <div className="hidden md:flex items-center gap-8 font-headline tracking-tight font-semibold">
-            <Link to="/" className="text-on-surface hover:text-primary transition-colors">Home</Link>
+            {!isStaff && <Link to="/" className="text-on-surface hover:text-primary transition-colors">Home</Link>}
             <Link to="/shop" className="text-on-surface hover:text-primary transition-colors">Shop</Link>
-            <Link to="/about" className="text-on-surface hover:text-primary transition-colors">About Us</Link>
-            <Link to="/contact" className="text-on-surface hover:text-primary transition-colors">Contact</Link>
+            {!isStaff && <Link to="/about" className="text-on-surface hover:text-primary transition-colors">About Us</Link>}
+            {!isStaff && <Link to="/contact" className="text-on-surface hover:text-primary transition-colors">Contact</Link>}
           </div>
         </div>
 
@@ -73,16 +76,16 @@ export default function Navbar() {
             />
           </form>
           <div className="flex items-center gap-6">
-            <Link to="/cart" className="relative p-2 hover:bg-surface rounded-full transition-colors text-on-surface hover:text-primary">
+            {!isStaff && <Link to="/cart" className="relative p-2 hover:bg-surface rounded-full transition-colors text-on-surface hover:text-primary">
               <ShoppingBag className="w-5 h-5" />
               {cartItems.length > 0 && (
                 <span className="absolute top-0 right-0 w-4 h-4 bg-primary text-on-primary text-[10px] font-bold flex items-center justify-center rounded-full">
                   {itemCount}
                 </span>
               )}
-            </Link>
+            </Link>}
 
-            {user && (
+            {user && !isStaff && (
               <Link to="/wishlists" className="relative p-2 hover:bg-surface rounded-full transition-colors text-on-surface hover:text-primary" title="Wishlist">
                 <Heart className="w-5 h-5" />
                 {wishlistCount > 0 && (
@@ -94,13 +97,13 @@ export default function Navbar() {
             )}
             {user ? (
               <>
-                {user.role === 'admin' && (
-                  <Link to="/admin" className="text-sm font-bold text-primary hover:underline">Admin</Link>
+                {['admin', 'manager'].includes(user.role) && (
+                  <Link to="/admin" className="text-sm font-bold text-primary hover:underline">Management</Link>
                 )}
-                <Link to="/profile" className="flex items-center gap-2 p-2 hover:bg-surface rounded-full transition-colors text-on-surface hover:text-primary">
+                {!isStaff && <Link to="/profile" className="flex items-center gap-2 p-2 hover:bg-surface rounded-full transition-colors text-on-surface hover:text-primary">
                   <User className="w-5 h-5" />
                   <span className="hidden sm:inline text-sm font-bold">{user.full_name}</span>
-                </Link>
+                </Link>}
                 <button onClick={logout} className="text-xs font-bold text-on-surface-variant hover:text-primary transition-colors">
                   Logout
                 </button>
@@ -110,11 +113,22 @@ export default function Navbar() {
                 <User className="w-6 h-6" />
               </Link>
             )}
-            <button className="md:hidden">
-              <Menu className="w-6 h-6" />
+            <button type="button" onClick={() => setMobileMenuOpen(open => !open)} className="rounded-full p-2 hover:bg-surface md:hidden" aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'} aria-expanded={mobileMenuOpen}>
+              {mobileMenuOpen ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
             </button>
           </div>
         </div>
+        {mobileMenuOpen && <div className="absolute left-0 right-0 top-20 border-b border-outline-variant/20 bg-white p-4 shadow-lg md:hidden">
+          <div className="mx-auto flex max-w-7xl flex-col gap-1">
+            {!isStaff && <Link onClick={() => setMobileMenuOpen(false)} to="/" className="rounded-xl px-4 py-3 font-semibold hover:bg-surface">Home</Link>}
+            <Link onClick={() => setMobileMenuOpen(false)} to="/shop" className="rounded-xl px-4 py-3 font-semibold hover:bg-surface">Shop</Link>
+            {!isStaff && <Link onClick={() => setMobileMenuOpen(false)} to="/about" className="rounded-xl px-4 py-3 font-semibold hover:bg-surface">About Us</Link>}
+            {!isStaff && <Link onClick={() => setMobileMenuOpen(false)} to="/contact" className="rounded-xl px-4 py-3 font-semibold hover:bg-surface">Contact</Link>}
+            {user && !isStaff && <Link onClick={() => setMobileMenuOpen(false)} to="/profile" className="rounded-xl px-4 py-3 font-semibold hover:bg-surface">My account and orders</Link>}
+            {user && ['admin', 'manager'].includes(user.role) && <Link onClick={() => setMobileMenuOpen(false)} to="/admin" className="rounded-xl px-4 py-3 font-semibold hover:bg-surface">Management</Link>}
+            {!user && <Link onClick={() => setMobileMenuOpen(false)} to="/login" className="rounded-xl px-4 py-3 font-semibold hover:bg-surface">Log in</Link>}
+          </div>
+        </div>}
       </div>
     </nav>
   );

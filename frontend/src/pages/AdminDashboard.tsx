@@ -1,23 +1,34 @@
+import { authenticatedFetch } from '../services/authenticatedFetch';
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import { Package, LogOut, DollarSign, Plus, Edit2, Trash2, Box, Search, Filter, ChevronDown, X, LayoutDashboard, Eye, MapPin, CreditCard, UserRound, AlertTriangle, Activity, RefreshCw, Truck, ExternalLink, BarChart3 } from 'lucide-react';
+import { isUsableTrackingUrl } from '../utils/trackingUrl';
 
 export default function AdminDashboard() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'orders' | 'products' | 'reports' | 'coupons' | 'promotions'>('dashboard');
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'orders' | 'products' | 'reports' | 'coupons' | 'promotions' | 'users'>('dashboard');
+  const [managedUsers, setManagedUsers] = useState<any[]>([]);
+  const [roleSearch, setRoleSearch] = useState('');
+  const [roleFilter, setRoleFilter] = useState('all');
+  const [roleSavingId, setRoleSavingId] = useState<number | null>(null);
+  const [roleMessage, setRoleMessage] = useState('');
+  const [roleError, setRoleError] = useState('');
+  const [adminForm, setAdminForm] = useState<'product' | 'coupon' | 'combo' | 'category' | null>(null);
   const [reportFrom, setReportFrom] = useState(`${new Date().getFullYear()}-01-01`);
   const [reportTo, setReportTo] = useState(new Date().toISOString().slice(0, 10));
   const [reportData, setReportData] = useState<any>(null);
   const [reportError, setReportError] = useState('');
+  const [activeRevenueDate, setActiveRevenueDate] = useState('');
   const [coupons, setCoupons] = useState<any[]>([]);
   const [couponForm, setCouponForm] = useState({ code: '', discountType: 'PERCENT', discountValue: '', minimumOrderAmount: '0', maxUses: '', expiresAt: '' });
   const [couponMessage, setCouponMessage] = useState('');
   const [promotions, setPromotions] = useState<any>({ combos: [], category_promotions: [] });
   const [promotionMessage, setPromotionMessage] = useState('');
-  const [comboForm, setComboForm] = useState({ name: '', productIds: [] as string[], discountType: 'PERCENT', discountValue: '', maxUses: '' });
-  const [groupForm, setGroupForm] = useState({ name: '', categoryId: '', minimumQuantity: '2', discountType: 'PERCENT', discountValue: '', maxUses: '' });
+  const [comboForm, setComboForm] = useState({ name: '', productIds: [] as string[], discountType: 'PERCENT', discountValue: '', maxUses: '', expiresAt: '' });
+  const [groupForm, setGroupForm] = useState({ name: '', categoryId: '', minimumQuantity: '2', discountType: 'PERCENT', discountValue: '', maxUses: '', expiresAt: '' });
+  const [comboSearch, setComboSearch] = useState('');
   const [selectedMonth, setSelectedMonth] = useState<string>('5');
   const [selectedYear, setSelectedYear] = useState<string>('2026');
 
@@ -54,6 +65,32 @@ export default function AdminDashboard() {
     });
 
   const activeOrderFilterCount = Number(orderStatusFilter !== 'all') + Number(orderDateOrder !== 'desc');
+
+  const orderSummaryCards = [
+    { label: 'Total orders', count: orders.length, status: 'all', icon: Package },
+    { label: 'Pending', count: orders.filter(order => String(order.status).toLowerCase() === 'pending').length, status: 'pending', icon: Activity },
+    { label: 'Paid', count: orders.filter(order => String(order.status).toLowerCase() === 'paid').length, status: 'paid', icon: DollarSign },
+    { label: 'Shipped', count: orders.filter(order => String(order.status).toLowerCase() === 'shipped').length, status: 'shipped', icon: Truck },
+    { label: 'Delivered', count: orders.filter(order => String(order.status).toLowerCase() === 'delivered').length, status: 'delivered', icon: Box },
+    { label: 'Cancelled', count: orders.filter(order => String(order.status).toLowerCase() === 'cancelled').length, status: 'cancelled', icon: AlertTriangle }
+  ];
+
+  const successfulOrdersByDate = orders.reduce<Record<string, number>>((counts, order) => {
+    if (['paid', 'shipped', 'delivered'].includes(String(order.status).toLowerCase())) {
+      const date = String(order.created_at || '').slice(0, 10);
+      if (date) counts[date] = (counts[date] || 0) + 1;
+    }
+    return counts;
+  }, {});
+
+  const activeRevenueValue = activeRevenueDate && reportData?.daily_revenue?.[activeRevenueDate] !== undefined
+    ? Number(reportData.daily_revenue[activeRevenueDate])
+    : null;
+  const activeRevenueOrderCount = activeRevenueDate ? successfulOrdersByDate[activeRevenueDate] || 0 : 0;
+  const formatReportDate = (date: string) => {
+    const [year, month, day] = date.split('-').map(Number);
+    return new Intl.DateTimeFormat('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(year, month - 1, day)));
+  };
 
   const clearOrderFilters = () => {
     setOrderStatusFilter('all');
@@ -114,7 +151,7 @@ export default function AdminDashboard() {
   const fetchOrders = async () => {
     const token = localStorage.getItem('token');
     try {
-      const res = await fetch('/api/admin/orders', {
+      const res = await authenticatedFetch('/api/admin/orders', {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (res.ok) setOrders(await res.json());
@@ -124,46 +161,97 @@ export default function AdminDashboard() {
   const fetchReport = async () => {
     setReportError('');
     try {
-      const response = await fetch(`/api/admin/reports?from=${reportFrom}&to=${reportTo}`, { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
+      const response = await authenticatedFetch(`/api/admin/reports?from=${reportFrom}&to=${reportTo}`, { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
       const data = await response.json();
       if (!response.ok) throw new Error(data.message || data.error || 'Unable to load report.');
       setReportData(data);
+      setActiveRevenueDate('');
     } catch (error) { setReportError(error instanceof Error ? error.message : 'Unable to load report.'); }
   };
 
   const fetchCoupons = async () => {
-    const response = await fetch('/api/admin/coupons', { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
+    const response = await authenticatedFetch('/api/admin/coupons', { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
     if (response.ok) setCoupons(await response.json());
   };
 
   const fetchPromotions = async () => {
-    const response = await fetch('/api/admin/promotions', { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
+    const response = await authenticatedFetch('/api/admin/promotions', { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
     if (response.ok) setPromotions(await response.json());
+  };
+
+  const fetchManagedUsers = async () => {
+    setRoleError('');
+    try {
+      const response = await authenticatedFetch('/api/admin/users', { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || data.error || 'Unable to load users.');
+      setManagedUsers(data);
+    } catch (error) {
+      setRoleError(error instanceof Error ? error.message : 'Unable to load users.');
+    }
+  };
+
+  const updateManagedUserRole = async (id: number, role: string) => {
+    setRoleSavingId(id);
+    setRoleMessage('');
+    setRoleError('');
+    try {
+      const response = await authenticatedFetch(`/api/admin/users/${id}/role`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` },
+        body: JSON.stringify({ role })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || data.error || 'Unable to update role.');
+      setManagedUsers(current => current.map(item => item.id === id ? data : item));
+      setRoleMessage(`Role updated for ${data.email}.`);
+    } catch (error) {
+      setRoleError(error instanceof Error ? error.message : 'Unable to update role.');
+      fetchManagedUsers();
+    } finally {
+      setRoleSavingId(null);
+    }
+  };
+
+  const filteredManagedUsers = managedUsers.filter(item => {
+    const query = roleSearch.trim().toLowerCase();
+    const searchable = `${item.fullName || ''} ${item.email || ''}`.toLowerCase();
+    return (!query || searchable.includes(query)) && (roleFilter === 'all' || item.role === roleFilter);
+  });
+  const activeRoleFilterCount = Number(roleSearch.trim().length > 0) + Number(roleFilter !== 'all');
+  const clearRoleFilters = () => {
+    setRoleSearch('');
+    setRoleFilter('all');
   };
 
   const createPromotion = async (event: React.FormEvent, kind: 'combos' | 'category') => {
     event.preventDefault(); setPromotionMessage('');
     const isCombo = kind === 'combos';
+    if (isCombo && comboForm.productIds.length < 2) {
+      setPromotionMessage('Choose at least two different products for this combo.');
+      return;
+    }
     const body = isCombo
-      ? { name: comboForm.name, product_ids: comboForm.productIds.map(Number), discount_type: comboForm.discountType, discount_value: Number(comboForm.discountValue), max_uses: comboForm.maxUses ? Number(comboForm.maxUses) : null }
-      : { name: groupForm.name, category_id: Number(groupForm.categoryId), minimum_quantity: Number(groupForm.minimumQuantity), discount_type: groupForm.discountType, discount_value: Number(groupForm.discountValue), max_uses: groupForm.maxUses ? Number(groupForm.maxUses) : null };
-    const response = await fetch(`/api/admin/promotions/${kind}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` }, body: JSON.stringify(body) });
+      ? { name: comboForm.name, product_ids: comboForm.productIds.map(Number), discount_type: comboForm.discountType, discount_value: Number(comboForm.discountValue), max_uses: comboForm.maxUses ? Number(comboForm.maxUses) : null, expires_at: comboForm.expiresAt || null }
+      : { name: groupForm.name, category_id: Number(groupForm.categoryId), minimum_quantity: Number(groupForm.minimumQuantity), discount_type: groupForm.discountType, discount_value: Number(groupForm.discountValue), max_uses: groupForm.maxUses ? Number(groupForm.maxUses) : null, expires_at: groupForm.expiresAt || null };
+    const response = await authenticatedFetch(`/api/admin/promotions/${kind}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` }, body: JSON.stringify(body) });
     const data = await response.json();
     if (!response.ok) { setPromotionMessage(data.message || data.error || 'Unable to create promotion.'); return; }
     setPromotionMessage(`${data.name} created.`); fetchPromotions();
-    if (isCombo) setComboForm({ name: '', productIds: [], discountType: 'PERCENT', discountValue: '', maxUses: '' });
-    else setGroupForm({ name: '', categoryId: '', minimumQuantity: '2', discountType: 'PERCENT', discountValue: '', maxUses: '' });
+    if (isCombo) { setComboForm({ name: '', productIds: [], discountType: 'PERCENT', discountValue: '', maxUses: '', expiresAt: '' }); setComboSearch(''); }
+    else setGroupForm({ name: '', categoryId: '', minimumQuantity: '2', discountType: 'PERCENT', discountValue: '', maxUses: '', expiresAt: '' });
+    setAdminForm(null);
   };
 
   const createCoupon = async (event: React.FormEvent) => {
     event.preventDefault(); setCouponMessage('');
-    const response = await fetch('/api/admin/coupons', {
+    const response = await authenticatedFetch('/api/admin/coupons', {
       method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` },
       body: JSON.stringify({ code: couponForm.code, discount_type: couponForm.discountType, discount_value: Number(couponForm.discountValue), minimum_order_amount: Number(couponForm.minimumOrderAmount), max_uses: couponForm.maxUses ? Number(couponForm.maxUses) : null, expires_at: couponForm.expiresAt || null })
     });
     const data = await response.json();
     if (!response.ok) { setCouponMessage(data.error || 'Unable to create coupon.'); return; }
-    setCouponMessage(`Coupon ${data.code} created.`); setCouponForm({ code: '', discountType: 'PERCENT', discountValue: '', minimumOrderAmount: '0', maxUses: '', expiresAt: '' }); fetchCoupons();
+    setCouponMessage(`Coupon ${data.code} created.`); setCouponForm({ code: '', discountType: 'PERCENT', discountValue: '', minimumOrderAmount: '0', maxUses: '', expiresAt: '' }); fetchCoupons(); setAdminForm(null);
   };
 
   const fetchProducts = async () => {
@@ -172,9 +260,9 @@ export default function AdminDashboard() {
     setInventoryError('');
     try {
       const [productsRes, lowStockRes, movementsRes] = await Promise.all([
-        fetch('/api/products'),
-        fetch('/api/admin/inventory/low-stock', { headers: { 'Authorization': `Bearer ${token}` } }),
-        fetch('/api/admin/inventory/movements', { headers: { 'Authorization': `Bearer ${token}` } })
+        authenticatedFetch('/api/products'),
+        authenticatedFetch('/api/admin/inventory/low-stock', { headers: { 'Authorization': `Bearer ${token}` } }),
+        authenticatedFetch('/api/admin/inventory/movements', { headers: { 'Authorization': `Bearer ${token}` } })
       ]);
       if (!productsRes.ok || !lowStockRes.ok || !movementsRes.ok) throw new Error('Unable to load inventory data.');
       const [productData, lowStockData, movementData] = await Promise.all([productsRes.json(), lowStockRes.json(), movementsRes.json()]);
@@ -196,6 +284,7 @@ export default function AdminDashboard() {
 
   const inventoryCategories = ['All', ...Array.from(new Set(products.map(product => product.category_name || product.category?.name).filter(Boolean)))];
   const promotionCategories: Array<{ id: number; name: string }> = Array.from(new Map<number, { id: number; name: string }>(products.filter(product => product.category?.id).map(product => [product.category.id, { id: product.category.id, name: product.category.name }] as [number, { id: number; name: string }])).values());
+  const matchingComboProducts = products.filter(product => String(product.name || '').toLowerCase().includes(comboSearch.trim().toLowerCase()));
   const activeInventoryFilterCount = Number(inventoryCategory !== 'All') + Number(inventoryStock !== 'all') + Number(inventoryDateOrder !== 'desc');
 
   const clearInventoryFilters = () => {
@@ -213,7 +302,7 @@ export default function AdminDashboard() {
   const handleStatusChange = async (id: number, newStatus: string) => {
     const token = localStorage.getItem('token');
     try {
-      const res = await fetch(`/api/admin/orders/${id}/status`, {
+      const res = await authenticatedFetch(`/api/admin/orders/${id}/status`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
         body: JSON.stringify({ status: newStatus })
@@ -240,7 +329,7 @@ export default function AdminDashboard() {
     setOrderDetailLoading(true);
     const token = localStorage.getItem('token');
     try {
-      const res = await fetch(`/api/admin/orders/${id}`, {
+      const res = await authenticatedFetch(`/api/admin/orders/${id}`, {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (!res.ok) throw new Error();
@@ -261,16 +350,22 @@ export default function AdminDashboard() {
 
   const handleSaveTracking = async () => {
     if (!selectedOrder) return;
+    const carrier = String(selectedOrder.tracking_carrier || '').trim();
+    const trackingNumber = String(selectedOrder.tracking_number || '').trim();
+    if (!carrier || !trackingNumber) {
+      setTrackingSaveMessage('Carrier and tracking number are required.');
+      return;
+    }
     setTrackingSaving(true);
     setTrackingSaveMessage('');
     const token = localStorage.getItem('token');
     try {
-      const response = await fetch(`/api/admin/orders/${selectedOrder.id}/tracking`, {
+      const response = await authenticatedFetch(`/api/admin/orders/${selectedOrder.id}/tracking`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({
-          carrier: selectedOrder.tracking_carrier || '',
-          tracking_number: selectedOrder.tracking_number || '',
+          carrier,
+          tracking_number: trackingNumber,
           tracking_url: selectedOrder.tracking_url || ''
         })
       });
@@ -298,7 +393,7 @@ export default function AdminDashboard() {
     const method = editingProduct ? 'PUT' : 'POST';
 
     try {
-      const res = await fetch(url, {
+      const res = await authenticatedFetch(url, {
         method,
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
         body: JSON.stringify({
@@ -323,6 +418,7 @@ export default function AdminDashboard() {
       setProductForm({ name: '', description: '', price: '', category_id: '1', stock_quantity: '', image_url: '' });
       setEditingProduct(null);
       fetchProducts();
+      setAdminForm(null);
     } catch (error) {
       console.error(error);
       setProductSaveError('Unable to connect to the server.');
@@ -337,7 +433,7 @@ export default function AdminDashboard() {
     const formData = new FormData();
     formData.append('file', file);
     try {
-      const response = await fetch('/api/admin/products/images', {
+      const response = await authenticatedFetch('/api/admin/products/images', {
         method: 'POST', headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }, body: formData
       });
       const data = await response.json();
@@ -354,7 +450,7 @@ export default function AdminDashboard() {
     setProductToDelete(null);
     const token = localStorage.getItem('token');
     try {
-      const res = await fetch(`/api/admin/products/${id}`, {
+      const res = await authenticatedFetch(`/api/admin/products/${id}`, {
         method: 'DELETE',
         headers: { 'Authorization': `Bearer ${token}` }
       });
@@ -381,10 +477,16 @@ export default function AdminDashboard() {
       stock_quantity: product.stock_quantity.toString(),
       image_url: product.image_url
     });
-    window.requestAnimationFrame(() => {
-      productFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      window.setTimeout(() => stockInputRef.current?.focus({ preventScroll: true }), 350);
-    });
+    setAdminForm('product');
+    window.setTimeout(() => stockInputRef.current?.focus({ preventScroll: true }), 100);
+  };
+
+  const startNewProduct = () => {
+    setProductSaveError('');
+    setImageUploadMessage('');
+    setEditingProduct(null);
+    setProductForm({ name: '', description: '', price: '', category_id: '1', stock_quantity: '', image_url: '' });
+    setAdminForm('product');
   };
 
   const showLowStockAlert = () => {
@@ -405,89 +507,167 @@ export default function AdminDashboard() {
   return (
     <div className="min-h-screen bg-surface flex flex-col">
       {/* Admin Header */}
-      <header className="bg-white border-b border-outline-variant/10 px-8 py-4 flex items-center justify-between sticky top-0 z-50">
+      <header className="sticky top-0 z-50 flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant/10 bg-white px-4 py-3 sm:px-6 sm:py-4">
         <div className="flex items-center gap-4">
-          <h1 className="text-2xl font-black text-[#1A237E] tracking-tighter">THE ATELIER <span className="text-primary">ADMIN</span></h1>
+          <h1 className="text-xl font-black tracking-tight text-[#1A237E] sm:text-2xl">STILO <span className="text-primary">{user?.role === 'manager' ? 'MANAGEMENT' : 'ADMIN'}</span></h1>
         </div>
-        <div className="flex items-center gap-6">
-          <span className="font-bold text-sm">Welcome, {user?.full_name}</span>
+        <div className="flex items-center gap-3 sm:gap-6">
+          <span className="max-w-[42vw] truncate text-sm font-bold sm:max-w-none">Welcome, {user?.full_name}</span>
+          <button type="button" onClick={() => navigate('/shop')} className="inline-flex items-center gap-2 rounded-xl border border-primary/20 bg-white px-3 py-2 text-sm font-bold text-primary transition hover:bg-primary/5 sm:px-4">
+            <ExternalLink className="h-4 w-4" /> <span className="hidden sm:inline">View storefront</span><span className="sm:hidden">Store</span>
+          </button>
           <button onClick={handleLogout} className="flex items-center gap-2 text-sm font-bold text-red-600 hover:text-red-800 transition-colors">
             <LogOut className="w-4 h-4" /> Log Out
           </button>
         </div>
       </header>
 
-      <div className="flex-grow flex">
+      <div className="flex-grow flex min-w-0 flex-col lg:flex-row">
         {/* Admin Sidebar */}
-        <aside className="w-64 bg-white border-r border-outline-variant/10 flex flex-col p-6 gap-2">
-          <button onClick={() => setActiveTab('dashboard')} className={`flex items-center gap-3 p-4 rounded-2xl font-bold transition-all text-left ${activeTab === 'dashboard' ? 'bg-primary text-on-primary shadow-lg shadow-primary/20' : 'text-on-surface-variant hover:bg-surface'}`}>
+        <aside aria-label="Admin sections" className="flex w-full shrink-0 flex-row gap-2 overflow-x-auto border-b border-outline-variant/10 bg-white p-3 lg:w-56 lg:flex-col lg:overflow-visible lg:border-b-0 lg:border-r lg:p-4 xl:w-64 xl:p-6">
+          <button onClick={() => setActiveTab('dashboard')} className={`flex shrink-0 items-center gap-3 whitespace-nowrap rounded-2xl p-3 text-left font-bold transition-all lg:p-4 ${activeTab === 'dashboard' ? 'bg-primary text-on-primary shadow-lg shadow-primary/20' : 'text-on-surface-variant hover:bg-surface'}`}>
             <LayoutDashboard className="w-5 h-5" /> Dashboard
           </button>
-          <button onClick={() => setActiveTab('orders')} className={`flex items-center gap-3 p-4 rounded-2xl font-bold transition-all text-left ${activeTab === 'orders' ? 'bg-primary text-on-primary shadow-lg shadow-primary/20' : 'text-on-surface-variant hover:bg-surface'}`}>
+          <button onClick={() => setActiveTab('orders')} className={`flex shrink-0 items-center gap-3 whitespace-nowrap rounded-2xl p-3 text-left font-bold transition-all lg:p-4 ${activeTab === 'orders' ? 'bg-primary text-on-primary shadow-lg shadow-primary/20' : 'text-on-surface-variant hover:bg-surface'}`}>
             <Package className="w-5 h-5" /> Orders
           </button>
-          <button onClick={() => setActiveTab('products')} className={`flex items-center gap-3 p-4 rounded-2xl font-bold transition-all text-left ${activeTab === 'products' ? 'bg-primary text-on-primary shadow-lg shadow-primary/20' : 'text-on-surface-variant hover:bg-surface'}`}>
+          <button onClick={() => setActiveTab('products')} className={`flex shrink-0 items-center gap-3 whitespace-nowrap rounded-2xl p-3 text-left font-bold transition-all lg:p-4 ${activeTab === 'products' ? 'bg-primary text-on-primary shadow-lg shadow-primary/20' : 'text-on-surface-variant hover:bg-surface'}`}>
             <Box className="w-5 h-5" /> Inventory
           </button>
-          <button onClick={() => { setActiveTab('reports'); fetchReport(); }} className={`flex items-center gap-3 p-4 rounded-2xl font-bold transition-all text-left ${activeTab === 'reports' ? 'bg-primary text-on-primary shadow-lg shadow-primary/20' : 'text-on-surface-variant hover:bg-surface'}`}>
+          {user?.role === 'admin' && <button onClick={() => { setActiveTab('reports'); fetchReport(); }} className={`flex shrink-0 items-center gap-3 whitespace-nowrap rounded-2xl p-3 text-left font-bold transition-all lg:p-4 ${activeTab === 'reports' ? 'bg-primary text-on-primary shadow-lg shadow-primary/20' : 'text-on-surface-variant hover:bg-surface'}`}>
             <BarChart3 className="w-5 h-5" /> Reports
-          </button>
-          <button onClick={() => { setActiveTab('coupons'); fetchCoupons(); }} className={`flex items-center gap-3 p-4 rounded-2xl font-bold transition-all text-left ${activeTab === 'coupons' ? 'bg-primary text-on-primary shadow-lg shadow-primary/20' : 'text-on-surface-variant hover:bg-surface'}`}>
+          </button>}
+          {user?.role === 'admin' && <button onClick={() => { setActiveTab('coupons'); fetchCoupons(); }} className={`flex shrink-0 items-center gap-3 whitespace-nowrap rounded-2xl p-3 text-left font-bold transition-all lg:p-4 ${activeTab === 'coupons' ? 'bg-primary text-on-primary shadow-lg shadow-primary/20' : 'text-on-surface-variant hover:bg-surface'}`}>
             <DollarSign className="w-5 h-5" /> Coupons
-          </button>
-          <button onClick={() => { setActiveTab('promotions'); fetchPromotions(); }} className={`flex items-center gap-3 p-4 rounded-2xl font-bold transition-all text-left ${activeTab === 'promotions' ? 'bg-primary text-on-primary shadow-lg shadow-primary/20' : 'text-on-surface-variant hover:bg-surface'}`}>
+          </button>}
+          {user?.role === 'admin' && <button onClick={() => { setActiveTab('promotions'); fetchPromotions(); }} className={`flex shrink-0 items-center gap-3 whitespace-nowrap rounded-2xl p-3 text-left font-bold transition-all lg:p-4 ${activeTab === 'promotions' ? 'bg-primary text-on-primary shadow-lg shadow-primary/20' : 'text-on-surface-variant hover:bg-surface'}`}>
             <Package className="w-5 h-5" /> Combos & Offers
-          </button>
+          </button>}
+          {user?.role === 'admin' && <button onClick={() => { setActiveTab('users'); fetchManagedUsers(); }} className={`flex shrink-0 items-center gap-3 whitespace-nowrap rounded-2xl p-3 text-left font-bold transition-all lg:p-4 ${activeTab === 'users' ? 'bg-primary text-on-primary shadow-lg shadow-primary/20' : 'text-on-surface-variant hover:bg-surface'}`}>
+            <UserRound className="w-5 h-5" /> Users & roles
+          </button>}
         </aside>
 
         {/* Admin Content */}
-        <main className="flex-grow p-8 max-w-7xl mx-auto w-full">
-          {activeTab === 'promotions' && <section className="space-y-6"><div><h2 className="text-3xl font-black text-[#1A237E]">Product combos & group offers</h2><p className="mt-1 text-on-surface-variant">Discounts are revalidated and counted when the order is placed.</p></div>
+        <main className="mx-auto w-full min-w-0 max-w-7xl flex-grow p-4 sm:p-6 xl:p-8">
+          {activeTab === 'users' && user?.role === 'admin' && (
+            <section className="space-y-6">
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <h2 className="text-3xl font-black text-[#1A237E]">Users &amp; roles</h2>
+                  <p className="mt-1 text-on-surface-variant">Assign customer, sales manager, or administrator access.</p>
+                </div>
+                <p className="text-sm font-semibold text-on-surface-variant" aria-live="polite">
+                  Showing {filteredManagedUsers.length} of {managedUsers.length} users
+                </p>
+              </div>
+
+              <div className="flex flex-col gap-3 rounded-2xl border border-outline-variant/15 bg-white p-4 shadow-sm sm:flex-row sm:items-center">
+                <label className="relative min-w-0 flex-1">
+                  <span className="sr-only">Search users by name or email</span>
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-on-surface-variant" />
+                  <input
+                    type="search"
+                    value={roleSearch}
+                    onChange={event => setRoleSearch(event.target.value)}
+                    placeholder="Search by name or email"
+                    className="w-full rounded-xl border border-outline-variant/20 bg-surface-container-low py-3 pl-10 pr-10 text-sm text-on-surface outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15"
+                  />
+                  {roleSearch && <button type="button" onClick={() => setRoleSearch('')} aria-label="Clear search" className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-on-surface-variant hover:bg-white hover:text-primary"><X className="h-4 w-4" /></button>}
+                </label>
+                <label className="flex items-center gap-2 text-sm font-semibold text-on-surface-variant sm:w-56">
+                  <Filter className="h-4 w-4 shrink-0 text-primary" />
+                  <span className="sr-only">Filter by role</span>
+                  <select value={roleFilter} onChange={event => setRoleFilter(event.target.value)} className="w-full rounded-xl border border-outline-variant/20 bg-surface-container-low px-3 py-3 text-on-surface outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15">
+                    <option value="all">All roles</option>
+                    <option value="user">Customers</option>
+                    <option value="manager">Sales managers</option>
+                    <option value="admin">Administrators</option>
+                  </select>
+                </label>
+                {activeRoleFilterCount > 0 && <button type="button" onClick={clearRoleFilters} className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-outline-variant/20 px-4 py-3 text-sm font-bold text-on-surface-variant transition hover:border-primary/30 hover:bg-primary/5 hover:text-primary">
+                  <X className="h-4 w-4" /> Clear filters <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary">{activeRoleFilterCount}</span>
+                </button>}
+              </div>
+
+              {roleMessage && <p role="status" className="rounded-xl bg-secondary/10 p-4 font-semibold text-secondary">{roleMessage}</p>}
+              {roleError && <p role="alert" className="rounded-xl bg-red-50 p-4 font-semibold text-red-700">{roleError}</p>}
+
+              <div className="overflow-hidden rounded-2xl border border-outline-variant/15 bg-white shadow-sm">
+                <div className="hidden grid-cols-[minmax(0,1fr)_minmax(150px,220px)] gap-4 border-b border-outline-variant/15 bg-surface-container-low px-5 py-3 text-xs font-bold uppercase tracking-wide text-on-surface-variant sm:grid">
+                  <span>Account</span><span>Role</span>
+                </div>
+                {filteredManagedUsers.map(item => <div key={item.id} className="grid grid-cols-1 items-center gap-3 border-b border-outline-variant/10 px-5 py-4 last:border-0 sm:grid-cols-[minmax(0,1fr)_minmax(150px,220px)] sm:gap-4">
+                  <div className="min-w-0"><p className="truncate font-bold text-on-surface">{item.fullName || 'Customer'}</p><p className="truncate text-sm text-on-surface-variant">{item.email}</p></div>
+                  <select aria-label={`Role for ${item.email}`} value={item.role} disabled={roleSavingId === item.id} onChange={event => updateManagedUserRole(item.id, event.target.value)} className="w-full rounded-xl border border-outline-variant/20 bg-white px-3 py-2.5 text-sm font-semibold text-on-surface disabled:opacity-60"><option value="user">Customer</option><option value="manager">Sales manager</option><option value="admin">Administrator</option></select>
+                </div>)}
+                {filteredManagedUsers.length === 0 && <div className="px-6 py-12 text-center"><p className="font-bold text-on-surface">{managedUsers.length === 0 ? 'No linked user accounts found.' : 'No users match these filters.'}</p><p className="mt-1 text-sm text-on-surface-variant">{managedUsers.length > 0 && 'Try a different search or clear the filters.'}</p>{activeRoleFilterCount > 0 && <button type="button" onClick={clearRoleFilters} className="mt-4 rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-on-primary">Clear filters</button>}</div>}
+              </div>
+            </section>
+          )}          {activeTab === 'promotions' && <section className="space-y-6"><div className="flex flex-wrap items-end justify-between gap-4"><div><h2 className="text-3xl font-black text-[#1A237E]">Product combos & group offers</h2><p className="mt-1 text-on-surface-variant">Discounts are revalidated and counted when the order is placed.</p></div><div className="flex flex-wrap gap-2"><button type="button" onClick={() => { setPromotionMessage(''); setAdminForm('combo'); }} className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-3 text-sm font-bold text-on-primary shadow-md shadow-primary/15 hover:bg-primary-dim"><Plus className="h-4 w-4" /> Create combo</button><button type="button" onClick={() => { setPromotionMessage(''); setAdminForm('category'); }} className="inline-flex items-center gap-2 rounded-xl border border-primary/20 bg-white px-4 py-3 text-sm font-bold text-primary hover:bg-primary/5"><Plus className="h-4 w-4" /> Create category offer</button></div></div>
             {promotionMessage && <p role="status" className="rounded-xl bg-secondary/10 p-4 font-semibold text-secondary">{promotionMessage}</p>}
-            <div className="grid gap-6 xl:grid-cols-2">
-              <form onSubmit={event => createPromotion(event, 'combos')} className="grid gap-4 rounded-2xl bg-white p-6 shadow-sm sm:grid-cols-2"><h3 className="text-xl font-bold text-primary sm:col-span-2">Create a product combo</h3>
+            {adminForm === 'combo' && <div onClick={() => setAdminForm(null)} className="fixed inset-0 z-[110] flex items-start justify-center overflow-y-auto bg-[#10143b]/45 p-4 pt-[6vh] backdrop-blur-sm sm:p-8"><form role="dialog" aria-modal="true" aria-labelledby="combo-form-title" onClick={event => event.stopPropagation()} onSubmit={event => createPromotion(event, 'combos')} className="grid w-full max-w-3xl gap-4 rounded-3xl bg-white p-6 shadow-2xl sm:grid-cols-2 md:p-8"><div className="flex items-start justify-between gap-4 sm:col-span-2"><div><p className="text-xs font-bold uppercase tracking-widest text-primary">New promotion</p><h3 id="combo-form-title" className="mt-1 text-2xl font-black text-[#1A237E]">Create a product combo</h3><p className="mt-1 text-sm font-normal normal-case tracking-normal text-on-surface-variant">Choose products and set discount rules.</p></div><button type="button" onClick={() => setAdminForm(null)} aria-label="Close combo form" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface-container-low text-on-surface-variant hover:bg-surface"><X className="h-5 w-5" /></button></div>
                 <label className="text-xs font-bold uppercase text-primary sm:col-span-2">Name<input required maxLength={120} value={comboForm.name} onChange={e => setComboForm({ ...comboForm, name: e.target.value })} className="mt-2 w-full rounded-xl bg-surface-container-low px-4 py-3 text-sm normal-case" /></label>
-                <label className="text-xs font-bold uppercase text-primary sm:col-span-2">Products (choose at least two)<select multiple required value={comboForm.productIds} onChange={e => setComboForm({ ...comboForm, productIds: Array.from(e.target.selectedOptions).map((option: HTMLOptionElement) => option.value) })} className="mt-2 h-36 w-full rounded-xl bg-surface-container-low px-3 py-2 text-sm normal-case">{products.map(product => <option key={product.id} value={product.id}>{product.name}</option>)}</select></label>
+                <div className="text-xs font-bold uppercase text-primary sm:col-span-2"><label htmlFor="combo-product-search">Products (choose at least two)</label><div className="relative mt-2"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-on-surface-variant" /><input id="combo-product-search" type="search" value={comboSearch} onChange={event => setComboSearch(event.target.value)} placeholder="Search products by name" className="w-full rounded-xl border border-outline-variant/15 bg-surface-container-low py-3 pl-10 pr-4 text-sm font-medium normal-case text-on-surface" /></div><div className="mt-2 max-h-48 space-y-1 overflow-y-auto rounded-xl border border-outline-variant/15 bg-white p-2">{matchingComboProducts.map(product => <label key={product.id} className="flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium normal-case text-on-surface hover:bg-surface"><input type="checkbox" checked={comboForm.productIds.includes(String(product.id))} onChange={event => setComboForm(current => ({ ...current, productIds: event.target.checked ? [...current.productIds, String(product.id)] : current.productIds.filter(id => id !== String(product.id)) }))} className="h-4 w-4 accent-primary" /><span className="min-w-0 flex-1 truncate">{product.name}</span><span className="shrink-0 text-xs text-on-surface-variant">${Number(product.price).toFixed(2)}</span></label>)}{matchingComboProducts.length === 0 && <p className="px-3 py-5 text-center text-sm font-normal normal-case text-on-surface-variant">No matching products.</p>}</div><p className="mt-2 font-normal normal-case text-on-surface-variant">{comboForm.productIds.length} selected · at least 2 required</p></div>
                 <label className="text-xs font-bold uppercase text-primary">Discount type<select value={comboForm.discountType} onChange={e => setComboForm({ ...comboForm, discountType: e.target.value })} className="mt-2 w-full rounded-xl bg-surface-container-low px-4 py-3 text-sm normal-case"><option value="PERCENT">Percent</option><option value="FIXED">Fixed amount</option></select></label>
                 <label className="text-xs font-bold uppercase text-primary">Discount value<input required type="number" min="0.01" step="0.01" max={comboForm.discountType === 'PERCENT' ? 100 : undefined} value={comboForm.discountValue} onChange={e => setComboForm({ ...comboForm, discountValue: e.target.value })} className="mt-2 w-full rounded-xl bg-surface-container-low px-4 py-3 text-sm normal-case" /></label>
                 <label className="text-xs font-bold uppercase text-primary">Maximum uses<input type="number" min="1" value={comboForm.maxUses} onChange={e => setComboForm({ ...comboForm, maxUses: e.target.value })} placeholder="Unlimited" className="mt-2 w-full rounded-xl bg-surface-container-low px-4 py-3 text-sm normal-case" /></label>
-                <button className="self-end rounded-full bg-primary px-6 py-3 font-bold text-on-primary">Create combo</button>
-              </form>
-              <form onSubmit={event => createPromotion(event, 'category')} className="grid gap-4 rounded-2xl bg-white p-6 shadow-sm sm:grid-cols-2"><h3 className="text-xl font-bold text-primary sm:col-span-2">Create a category offer</h3>
+                <label className="text-xs font-bold uppercase text-primary">Expires at (optional)<input type="datetime-local" value={comboForm.expiresAt} onChange={e => setComboForm({ ...comboForm, expiresAt: e.target.value })} className="mt-2 w-full rounded-xl bg-surface-container-low px-4 py-3 text-sm normal-case" /></label>
+                <div className="flex justify-end gap-3 sm:col-span-2"><button type="button" onClick={() => setAdminForm(null)} className="rounded-xl border border-outline-variant/20 px-5 py-3 font-bold text-on-surface-variant hover:bg-surface">Cancel</button><button className="rounded-xl bg-primary px-6 py-3 font-bold text-on-primary">Create combo</button></div>
+              </form></div>}
+            {adminForm === 'category' && <div onClick={() => setAdminForm(null)} className="fixed inset-0 z-[110] flex items-start justify-center overflow-y-auto bg-[#10143b]/45 p-4 pt-[8vh] backdrop-blur-sm sm:p-8"><form role="dialog" aria-modal="true" aria-labelledby="category-offer-form-title" onClick={event => event.stopPropagation()} onSubmit={event => createPromotion(event, 'category')} className="grid w-full max-w-3xl gap-4 rounded-3xl bg-white p-6 shadow-2xl sm:grid-cols-2 md:p-8"><div className="flex items-start justify-between gap-4 sm:col-span-2"><div><p className="text-xs font-bold uppercase tracking-widest text-primary">New promotion</p><h3 id="category-offer-form-title" className="mt-1 text-2xl font-black text-[#1A237E]">Create a category offer</h3><p className="mt-1 text-sm font-normal normal-case tracking-normal text-on-surface-variant">Set a quantity threshold and discount for a category.</p></div><button type="button" onClick={() => setAdminForm(null)} aria-label="Close category offer form" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface-container-low text-on-surface-variant hover:bg-surface"><X className="h-5 w-5" /></button></div>
                 <label className="text-xs font-bold uppercase text-primary sm:col-span-2">Name<input required maxLength={120} value={groupForm.name} onChange={e => setGroupForm({ ...groupForm, name: e.target.value })} className="mt-2 w-full rounded-xl bg-surface-container-low px-4 py-3 text-sm normal-case" /></label>
                 <label className="text-xs font-bold uppercase text-primary sm:col-span-2">Category<select required value={groupForm.categoryId} onChange={e => setGroupForm({ ...groupForm, categoryId: e.target.value })} className="mt-2 w-full rounded-xl bg-surface-container-low px-4 py-3 text-sm normal-case"><option value="">Choose a category</option>{promotionCategories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>
                 <label className="text-xs font-bold uppercase text-primary">Minimum quantity<input required type="number" min="2" value={groupForm.minimumQuantity} onChange={e => setGroupForm({ ...groupForm, minimumQuantity: e.target.value })} className="mt-2 w-full rounded-xl bg-surface-container-low px-4 py-3 text-sm normal-case" /></label>
                 <label className="text-xs font-bold uppercase text-primary">Discount type<select value={groupForm.discountType} onChange={e => setGroupForm({ ...groupForm, discountType: e.target.value })} className="mt-2 w-full rounded-xl bg-surface-container-low px-4 py-3 text-sm normal-case"><option value="PERCENT">Percent</option><option value="FIXED">Fixed amount</option></select></label>
                 <label className="text-xs font-bold uppercase text-primary">Discount value<input required type="number" min="0.01" step="0.01" max={groupForm.discountType === 'PERCENT' ? 100 : undefined} value={groupForm.discountValue} onChange={e => setGroupForm({ ...groupForm, discountValue: e.target.value })} className="mt-2 w-full rounded-xl bg-surface-container-low px-4 py-3 text-sm normal-case" /></label>
                 <label className="text-xs font-bold uppercase text-primary">Maximum uses<input type="number" min="1" value={groupForm.maxUses} onChange={e => setGroupForm({ ...groupForm, maxUses: e.target.value })} placeholder="Unlimited" className="mt-2 w-full rounded-xl bg-surface-container-low px-4 py-3 text-sm normal-case" /></label>
-                <button className="self-end rounded-full bg-primary px-6 py-3 font-bold text-on-primary">Create category offer</button>
-              </form>
-            </div>
-            <div className="grid gap-6 xl:grid-cols-2"><div className="rounded-2xl bg-white p-6 shadow-sm"><h3 className="mb-4 text-xl font-bold text-primary">Combos</h3>{promotions.combos.map((combo: any) => <div key={combo.id} className="border-b py-3 last:border-0"><p className="font-bold">{combo.name} · {combo.discount_type === 'PERCENT' ? `${combo.discount_value}%` : `$${combo.discount_value}`}</p><p className="text-sm text-on-surface-variant">{combo.product_names.join(' + ')} · {combo.used_count}{combo.max_uses ? ` / ${combo.max_uses}` : ' uses'}</p></div>)}{promotions.combos.length === 0 && <p className="text-sm text-on-surface-variant">No combos yet.</p>}</div>
-              <div className="rounded-2xl bg-white p-6 shadow-sm"><h3 className="mb-4 text-xl font-bold text-primary">Category offers</h3>{promotions.category_promotions.map((offer: any) => <div key={offer.id} className="border-b py-3 last:border-0"><p className="font-bold">{offer.name} · {offer.discount_type === 'PERCENT' ? `${offer.discount_value}%` : `$${offer.discount_value}`}</p><p className="text-sm text-on-surface-variant">{offer.category_name} · Buy {offer.minimum_quantity}+ · {offer.used_count}{offer.max_uses ? ` / ${offer.max_uses}` : ' uses'}</p></div>)}{promotions.category_promotions.length === 0 && <p className="text-sm text-on-surface-variant">No category offers yet.</p>}</div></div>
+                <label className="text-xs font-bold uppercase text-primary">Expires at (optional)<input type="datetime-local" value={groupForm.expiresAt} onChange={e => setGroupForm({ ...groupForm, expiresAt: e.target.value })} className="mt-2 w-full rounded-xl bg-surface-container-low px-4 py-3 text-sm normal-case" /></label>
+                <div className="flex justify-end gap-3 sm:col-span-2"><button type="button" onClick={() => setAdminForm(null)} className="rounded-xl border border-outline-variant/20 px-5 py-3 font-bold text-on-surface-variant hover:bg-surface">Cancel</button><button className="rounded-xl bg-primary px-6 py-3 font-bold text-on-primary">Create category offer</button></div>
+              </form></div>}
+            <div className="grid gap-6 xl:grid-cols-2"><div className="rounded-2xl bg-white p-6 shadow-sm"><h3 className="mb-4 text-xl font-bold text-primary">Combos</h3>{promotions.combos.map((combo: any) => <div key={combo.id} className="border-b py-3 last:border-0"><p className="font-bold">{combo.name} · {combo.discount_type === 'PERCENT' ? `${combo.discount_value}%` : `$${combo.discount_value}`}</p><p className="text-sm text-on-surface-variant">{combo.product_names.join(' + ')} · {combo.used_count}{combo.max_uses ? ` / ${combo.max_uses}` : ' uses'}{combo.expires_at ? ` · Expires ${new Date(combo.expires_at).toLocaleString('en-US')}` : ''}</p></div>)}{promotions.combos.length === 0 && <p className="text-sm text-on-surface-variant">No combos yet.</p>}</div>
+              <div className="rounded-2xl bg-white p-6 shadow-sm"><h3 className="mb-4 text-xl font-bold text-primary">Category offers</h3>{promotions.category_promotions.map((offer: any) => <div key={offer.id} className="border-b py-3 last:border-0"><p className="font-bold">{offer.name} · {offer.discount_type === 'PERCENT' ? `${offer.discount_value}%` : `$${offer.discount_value}`}</p><p className="text-sm text-on-surface-variant">{offer.category_name} · Buy {offer.minimum_quantity}+ · {offer.used_count}{offer.max_uses ? ` / ${offer.max_uses}` : ' uses'}{offer.expires_at ? ` · Expires ${new Date(offer.expires_at).toLocaleString('en-US')}` : ''}</p></div>)}{promotions.category_promotions.length === 0 && <p className="text-sm text-on-surface-variant">No category offers yet.</p>}</div></div>
           </section>}
-          {activeTab === 'coupons' && <section className="space-y-6"><div><h2 className="text-3xl font-black text-[#1A237E]">Coupons</h2><p className="mt-1 text-on-surface-variant">Create percentage or fixed discounts with minimum spend, expiry and usage limits.</p></div>
-            <form onSubmit={createCoupon} className="grid gap-4 rounded-2xl bg-white p-6 shadow-sm md:grid-cols-3">
+          {activeTab === 'coupons' && <section className="space-y-6"><div className="flex flex-wrap items-end justify-between gap-4"><div><h2 className="text-3xl font-black text-[#1A237E]">Coupons</h2><p className="mt-1 text-on-surface-variant">Create percentage or fixed discounts with minimum spend, expiry and usage limits.</p></div><button type="button" onClick={() => { setCouponMessage(''); setAdminForm('coupon'); }} className="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-3 font-bold text-on-primary shadow-md shadow-primary/15 hover:bg-primary-dim"><Plus className="h-4 w-4" /> Create coupon</button></div>
+            {adminForm === 'coupon' && <div onClick={() => setAdminForm(null)} className="fixed inset-0 z-[110] flex items-start justify-center overflow-y-auto bg-[#10143b]/45 p-4 pt-[8vh] backdrop-blur-sm sm:p-8"><form role="dialog" aria-modal="true" aria-labelledby="coupon-form-title" onClick={event => event.stopPropagation()} onSubmit={createCoupon} className="grid w-full max-w-3xl gap-5 rounded-3xl bg-white p-6 shadow-2xl md:grid-cols-2 md:p-8">
+              <div className="flex items-start justify-between gap-4 md:col-span-2"><div><p className="text-xs font-bold uppercase tracking-widest text-primary">New coupon</p><h3 id="coupon-form-title" className="mt-1 text-2xl font-black text-[#1A237E]">Coupon details</h3><p className="mt-1 text-sm text-on-surface-variant">Set the discount, minimum order, usage limit and expiry.</p></div><button type="button" onClick={() => setAdminForm(null)} aria-label="Close coupon form" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface-container-low text-on-surface-variant hover:bg-surface"><X className="h-5 w-5" /></button></div>
               <label className="text-xs font-bold uppercase text-primary">Code<input required maxLength={50} value={couponForm.code} onChange={e => setCouponForm({ ...couponForm, code: e.target.value.toUpperCase() })} className="mt-2 w-full rounded-xl bg-surface-container-low px-4 py-3 text-sm normal-case" /></label>
               <label className="text-xs font-bold uppercase text-primary">Discount type<select value={couponForm.discountType} onChange={e => setCouponForm({ ...couponForm, discountType: e.target.value })} className="mt-2 w-full rounded-xl bg-surface-container-low px-4 py-3 text-sm normal-case"><option value="PERCENT">Percent</option><option value="FIXED">Fixed amount</option></select></label>
               <label className="text-xs font-bold uppercase text-primary">Discount value<input required type="number" min="0.01" step="0.01" max={couponForm.discountType === 'PERCENT' ? 100 : undefined} value={couponForm.discountValue} onChange={e => setCouponForm({ ...couponForm, discountValue: e.target.value })} className="mt-2 w-full rounded-xl bg-surface-container-low px-4 py-3 text-sm normal-case" /></label>
               <label className="text-xs font-bold uppercase text-primary">Minimum order<input required type="number" min="0" step="0.01" value={couponForm.minimumOrderAmount} onChange={e => setCouponForm({ ...couponForm, minimumOrderAmount: e.target.value })} className="mt-2 w-full rounded-xl bg-surface-container-low px-4 py-3 text-sm normal-case" /></label>
               <label className="text-xs font-bold uppercase text-primary">Maximum uses<input type="number" min="1" value={couponForm.maxUses} onChange={e => setCouponForm({ ...couponForm, maxUses: e.target.value })} placeholder="Unlimited" className="mt-2 w-full rounded-xl bg-surface-container-low px-4 py-3 text-sm normal-case" /></label>
               <label className="text-xs font-bold uppercase text-primary">Expires at<input type="datetime-local" value={couponForm.expiresAt} onChange={e => setCouponForm({ ...couponForm, expiresAt: e.target.value })} className="mt-2 w-full rounded-xl bg-surface-container-low px-4 py-3 text-sm normal-case" /></label>
-              <div className="flex items-center gap-4 md:col-span-3"><button className="rounded-full bg-primary px-6 py-3 font-bold text-on-primary">Create coupon</button>{couponMessage && <p role="status" className="text-sm font-semibold text-secondary">{couponMessage}</p>}</div>
-            </form>
-            <div className="overflow-x-auto rounded-2xl bg-white shadow-sm"><table className="w-full text-left text-sm"><thead><tr className="border-b text-xs uppercase text-on-surface-variant"><th className="p-4">Code</th><th className="p-4">Discount</th><th className="p-4">Minimum</th><th className="p-4">Uses</th><th className="p-4">Status</th></tr></thead><tbody>{coupons.map(coupon => <tr key={coupon.id} className="border-b last:border-0"><td className="p-4 font-bold">{coupon.code}</td><td className="p-4">{coupon.discount_type === 'PERCENT' ? `${coupon.discount_value}%` : `$${coupon.discount_value}`}</td><td className="p-4">${coupon.minimum_order_amount}</td><td className="p-4">{coupon.used_count}{coupon.max_uses ? ` / ${coupon.max_uses}` : ' / ∞'}</td><td className="p-4">{coupon.active ? 'Active' : 'Inactive'}</td></tr>)}</tbody></table>{coupons.length === 0 && <p className="p-8 text-center text-on-surface-variant">No coupons created yet.</p>}</div>
+              <div className="flex flex-wrap items-center justify-between gap-4 border-t border-outline-variant/10 pt-4 md:col-span-2"><button type="button" onClick={() => setAdminForm(null)} className="rounded-xl border border-outline-variant/20 px-5 py-3 font-bold text-on-surface-variant hover:bg-surface">Cancel</button><div className="flex items-center gap-4"><button className="rounded-xl bg-primary px-6 py-3 font-bold text-on-primary">Create coupon</button>{couponMessage && <p role="status" className="text-sm font-semibold text-secondary">{couponMessage}</p>}</div></div>
+            </form></div>}
+            <div className="overflow-x-auto rounded-2xl bg-white shadow-sm"><table className="w-full min-w-[720px] text-left text-sm"><thead><tr className="border-b text-xs uppercase text-on-surface-variant"><th className="p-4">Code</th><th className="p-4">Discount</th><th className="p-4">Minimum</th><th className="p-4">Uses</th><th className="p-4">Expires</th><th className="p-4">Status</th></tr></thead><tbody>{coupons.map(coupon => <tr key={coupon.id} className="border-b last:border-0"><td className="p-4 font-bold">{coupon.code}</td><td className="p-4">{coupon.discount_type === 'PERCENT' ? `${coupon.discount_value}%` : `$${coupon.discount_value}`}</td><td className="p-4">${coupon.minimum_order_amount}</td><td className="p-4">{coupon.used_count}{coupon.max_uses ? ` / ${coupon.max_uses}` : ' / ∞'}</td><td className="p-4">{coupon.expires_at ? new Date(coupon.expires_at).toLocaleDateString('en-US') : 'No expiry'}</td><td className="p-4">{coupon.active ? 'Active' : 'Inactive'}</td></tr>)}</tbody></table>{coupons.length === 0 && <p className="p-8 text-center text-on-surface-variant">No coupons created yet.</p>}</div>
           </section>}
           {activeTab === 'reports' && <section className="space-y-6">
             <div className="flex flex-wrap items-end justify-between gap-4"><div><h2 className="text-3xl font-black text-[#1A237E]">Sales reports</h2><p className="mt-1 text-on-surface-variant">Revenue includes paid, shipped and delivered orders; cancelled and pending orders are excluded.</p></div>
               <div className="flex flex-wrap items-end gap-3"><label className="text-xs font-bold text-primary">From<input type="date" value={reportFrom} onChange={e => setReportFrom(e.target.value)} className="mt-1 block rounded-xl border border-outline-variant/20 bg-white px-3 py-2 text-sm text-on-surface" /></label><label className="text-xs font-bold text-primary">To<input type="date" value={reportTo} onChange={e => setReportTo(e.target.value)} className="mt-1 block rounded-xl border border-outline-variant/20 bg-white px-3 py-2 text-sm text-on-surface" /></label><button onClick={fetchReport} className="rounded-xl bg-primary px-5 py-2.5 font-bold text-on-primary">Apply dates</button></div></div>
             {reportError && <p role="alert" className="rounded-xl bg-red-50 p-4 font-semibold text-red-700">{reportError}</p>}
             {reportData && <><div className="grid gap-4 sm:grid-cols-3"><article className="rounded-2xl bg-white p-6 shadow-sm"><p className="text-xs font-bold uppercase text-on-surface-variant">Revenue</p><p className="mt-2 text-3xl font-black text-[#1A237E]">${Number(reportData.revenue).toFixed(2)}</p></article><article className="rounded-2xl bg-white p-6 shadow-sm"><p className="text-xs font-bold uppercase text-on-surface-variant">Successful orders</p><p className="mt-2 text-3xl font-black text-[#1A237E]">{reportData.successful_orders}</p></article><article className="rounded-2xl bg-white p-6 shadow-sm"><p className="text-xs font-bold uppercase text-on-surface-variant">Average order value</p><p className="mt-2 text-3xl font-black text-[#1A237E]">${Number(reportData.average_order_value).toFixed(2)}</p></article></div>
-              <div className="rounded-2xl bg-white p-6 shadow-sm"><h3 className="mb-4 text-xl font-bold text-[#1A237E]">Daily revenue</h3>{Object.keys(reportData.daily_revenue || {}).length === 0 ? <p className="text-on-surface-variant">No successful sales in this date range.</p> : (() => { const entries = Object.entries(reportData.daily_revenue as Record<string, number>).slice(-30); const max = Math.max(...entries.map(([, value]) => Number(value)), 1); return <div className="flex h-48 items-end gap-1 overflow-x-auto border-b border-outline-variant/20 pb-1">{entries.map(([date, value]) => <div key={date} title={`${date}: $${Number(value).toFixed(2)}`} className="group flex min-w-5 flex-1 flex-col items-center justify-end"><div className="w-full rounded-t bg-primary/80 group-hover:bg-primary" style={{ height: `${Math.max(2, Number(value) / max * 100)}%` }} /></div>)}</div>; })()}</div>
+              <div className="rounded-2xl bg-white p-6 shadow-sm"><div className="mb-5 flex flex-wrap items-end justify-between gap-2"><div><h3 className="text-xl font-bold text-[#1A237E]">Daily revenue</h3><p className="mt-1 text-sm text-on-surface-variant">Revenue by order date · hover or focus a bar for the exact amount</p></div>{Object.keys(reportData.daily_revenue || {}).length > 0 && <p className="text-xs font-semibold text-on-surface-variant">Peak day: ${Math.max(...Object.values(reportData.daily_revenue as Record<string, number>).map(Number)).toFixed(2)}</p>}</div>
+              {activeRevenueDate && activeRevenueValue !== null ? <div role="status" aria-live="polite" className="mb-4 grid grid-cols-2 gap-3 rounded-xl border border-primary/10 bg-primary/[0.035] p-4 sm:grid-cols-4">
+                <div className="col-span-2 sm:col-span-1"><p className="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">Selected day</p><p className="mt-1 text-sm font-bold text-[#1A237E]">{formatReportDate(activeRevenueDate)}</p></div>
+                <div><p className="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">Revenue</p><p className="mt-1 text-lg font-black text-primary">${activeRevenueValue.toFixed(2)}</p></div>
+                <div><p className="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">Successful orders</p><p className="mt-1 text-lg font-black text-[#1A237E]">{activeRevenueOrderCount} {activeRevenueOrderCount === 1 ? 'order' : 'orders'}</p></div>
+                <div><p className="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">Share of period</p><p className="mt-1 text-lg font-black text-[#1A237E]">{Number(reportData.revenue) > 0 ? (activeRevenueValue / Number(reportData.revenue) * 100).toFixed(1) : '0.0'}%</p></div>
+              </div> : <p className="mb-4 rounded-xl bg-surface-container-low px-4 py-3 text-sm text-on-surface-variant">Hover over or focus a bar to see its daily breakdown.</p>}
+              {Object.keys(reportData.daily_revenue || {}).length === 0 ? <p className="rounded-xl bg-surface-container-low px-4 py-8 text-center text-on-surface-variant">No successful sales in this date range.</p> : (() => { const entries = Object.entries(reportData.daily_revenue as Record<string, number>).slice(-30); const max = Math.max(...entries.map(([, value]) => Number(value)), 1); return <div className="overflow-x-auto rounded-xl border border-outline-variant/10 bg-surface-container-low/30 px-4 pt-4"><div role="group" aria-label="Daily revenue bar chart" className="flex h-64 min-w-max items-stretch gap-2 border-b border-outline-variant/20" style={{ backgroundImage: 'linear-gradient(to bottom, rgba(100, 116, 139, 0.12) 1px, transparent 1px)', backgroundSize: '100% 25%' }}>{entries.map(([date, value]) => <div key={date} tabIndex={0} title={`${formatReportDate(date)} · $${Number(value).toFixed(2)} · ${successfulOrdersByDate[date] || 0} successful orders`} onMouseEnter={() => setActiveRevenueDate(date)} onFocus={() => setActiveRevenueDate(date)} aria-label={`${formatReportDate(date)}: $${Number(value).toFixed(2)}, ${successfulOrdersByDate[date] || 0} successful orders`} className="group flex h-full w-12 shrink-0 flex-col items-center outline-none"><div className="flex w-full flex-1 items-end justify-center px-1"><div className="w-full rounded-t-md bg-primary/80 shadow-sm transition-colors group-hover:bg-primary group-focus:bg-primary" style={{ height: `${Math.max(4, Number(value) / max * 100)}%`, minHeight: 8 }} /></div><span className="mt-2 h-5 whitespace-nowrap text-[10px] font-medium text-on-surface-variant">{date.slice(5)}</span></div>)}</div><div className="flex justify-between py-2 text-[10px] text-on-surface-variant"><span>$0</span><span>${max.toFixed(2)} peak</span></div></div>; })()}</div>
               <div className="rounded-2xl bg-white p-6 shadow-sm"><h3 className="mb-4 text-xl font-bold text-[#1A237E]">Best-selling products</h3>{reportData.best_sellers.length === 0 ? <p className="text-on-surface-variant">No successful sales in this date range.</p> : <div className="space-y-4">{reportData.best_sellers.map((item: any) => { const max = Math.max(...reportData.best_sellers.map((v: any) => Number(v.units_sold))); return <div key={item.product_id}><div className="mb-1 flex justify-between gap-4 text-sm"><span className="font-semibold">{item.product_name}</span><span>{item.units_sold} units · ${Number(item.sales).toFixed(2)}</span></div><div className="h-2 overflow-hidden rounded-full bg-surface-container-low"><div className="h-full rounded-full bg-primary" style={{ width: `${Math.max(4, Number(item.units_sold) / max * 100)}%` }} /></div></div>})}</div>}</div></>}
           </section>}
           {activeTab === 'orders' && (
             <div className="bg-white rounded-3xl border border-outline-variant/10 shadow-lg shadow-primary/5 overflow-hidden">
+              <div className="grid grid-cols-2 gap-3 border-b border-outline-variant/10 bg-surface-container-low/50 p-4 sm:grid-cols-3 sm:p-6 xl:grid-cols-6">
+                {orderSummaryCards.map(({ label, count, status, icon: Icon }) => {
+                  const selected = orderStatusFilter === status;
+                  return <button key={status} type="button" onClick={() => setOrderStatusFilter(status)} aria-pressed={selected} aria-label={`${count} ${label.toLowerCase()}`} className={`min-w-0 rounded-2xl border p-4 text-left transition hover:-translate-y-0.5 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-primary/30 sm:p-5 ${selected ? 'border-primary bg-primary text-on-primary shadow-md shadow-primary/15' : 'border-outline-variant/10 bg-white text-on-surface hover:border-primary/30'}`}>
+                    <span className="flex items-center justify-between gap-2"><span className={`truncate text-[11px] font-bold uppercase tracking-wider ${selected ? 'text-on-primary/80' : 'text-on-surface-variant'}`}>{label}</span><Icon className={`h-4 w-4 shrink-0 ${selected ? 'text-on-primary' : 'text-primary'}`} /></span>
+                    <span className="mt-3 block text-3xl font-black leading-none">{count}</span>
+                    <span className={`mt-2 block text-xs ${selected ? 'text-on-primary/75' : 'text-on-surface-variant'}`}>{label === 'Total orders' ? 'In the system' : 'Orders'}</span>
+                  </button>;
+                })}
+              </div>
               <div className="p-6 border-b border-outline-variant/10 flex flex-wrap items-center justify-between gap-4">
                 <h2 className="text-xl font-bold text-[#1A237E]">All Orders ({filteredAdminOrders.length}/{orders.length})</h2>
                 <button onClick={() => setShowOrderFilters(value => !value)} className={`px-5 py-2.5 rounded-full border font-bold flex items-center gap-2 transition-all ${showOrderFilters || activeOrderFilterCount > 0 ? 'bg-primary text-on-primary border-primary' : 'bg-white text-on-surface border-outline-variant/20 hover:bg-surface'}`}>
@@ -595,17 +775,14 @@ export default function AdminDashboard() {
 
               {inventoryError && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-200 bg-red-50 px-5 py-4 text-sm text-red-800"><span>{inventoryError}</span><button onClick={fetchProducts} className="inline-flex items-center gap-2 rounded-lg px-3 py-2 font-bold hover:bg-red-100"><RefreshCw className="h-4 w-4" />Retry</button></div>}
               {/* Product Form */}
-              <div ref={productFormRef} id="product-form" className="bg-white rounded-3xl border border-outline-variant/10 shadow-lg shadow-primary/5 p-6 md:p-8">
-                <div className="flex items-center justify-between mb-6">
+              {adminForm === 'product' && <div onClick={() => setAdminForm(null)} className="fixed inset-0 z-[110] flex items-start justify-center overflow-y-auto bg-[#10143b]/45 p-4 pt-[8vh] backdrop-blur-sm sm:p-8">
+              <div ref={productFormRef} id="product-form" role="dialog" aria-modal="true" aria-labelledby="product-form-title" onClick={event => event.stopPropagation()} className="w-full max-w-4xl rounded-3xl border border-outline-variant/10 bg-white p-6 shadow-2xl md:p-8">
+                <div className="mb-6 flex items-center justify-between gap-4">
                   <h2 className="text-xl font-bold text-[#1A237E] flex items-center gap-2">
                     {editingProduct ? <Edit2 className="w-5 h-5" /> : <Plus className="w-5 h-5" />}
-                    {editingProduct ? 'Edit Product' : 'Add New Product'}
+                    <span id="product-form-title">{editingProduct ? 'Edit Product' : 'Add New Product'}</span>
                   </h2>
-                  {editingProduct && (
-                    <button onClick={() => { setEditingProduct(null); setProductForm({ name: '', description: '', price: '', category_id: '1', stock_quantity: '', image_url: '' }); }} className="text-sm font-bold text-on-surface-variant hover:text-primary">
-                      Cancel Editing
-                    </button>
-                  )}
+                  <button type="button" onClick={() => setAdminForm(null)} aria-label="Close product form" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface-container-low text-on-surface-variant hover:bg-surface"><X className="h-5 w-5" /></button>
                 </div>
                 {productSaveError && <div className="mb-6 p-4 rounded-2xl bg-red-50 text-red-600 text-sm font-bold">{productSaveError}</div>}
                 <form onSubmit={handleSaveProduct} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-6">
@@ -646,13 +823,14 @@ export default function AdminDashboard() {
                     </button>
                   </div>
                 </form>
-              </div>
+              </div></div>}
 
               {/* Product Table */}
               <div className="relative bg-white rounded-3xl border border-outline-variant/10 shadow-lg shadow-primary/5">
                 <div className="p-6 border-b border-outline-variant/10 flex flex-col xl:flex-row gap-4 xl:items-center xl:justify-between bg-gradient-to-r from-white to-surface/40">
                   <div><h2 className="text-xl font-bold text-[#1A237E]">Inventory</h2><p className="text-xs text-on-surface-variant mt-1">{filteredAdminProducts.length} matching products</p></div>
                   <div className="flex flex-col sm:flex-row gap-3 w-full xl:w-auto">
+                    <button type="button" onClick={startNewProduct} className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-bold text-on-primary shadow-md shadow-primary/15 transition hover:bg-primary-dim"><Plus className="h-4 w-4" /> Add product</button>
                     <div className="relative flex-1 xl:w-80"><Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-primary" /><input value={inventorySearch} onChange={event => handleInventorySearch(event.target.value)} placeholder="Search by name or category..." className="w-full pl-11 pr-4 py-3 rounded-xl bg-white border border-outline-variant/15 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-primary/20" /></div>
                     <div className="relative">
                       <button type="button" onClick={() => setShowInventoryFilters(value => !value)} className={`min-w-32 px-4 py-3 rounded-xl border font-bold text-sm flex items-center justify-center gap-2 transition-all ${showInventoryFilters || activeInventoryFilterCount > 0 ? 'bg-primary text-on-primary border-primary shadow-lg shadow-primary/20' : 'bg-white text-on-surface border-outline-variant/15 hover:bg-surface shadow-sm'}`}><Filter className="w-4 h-4" /> Filter {activeInventoryFilterCount > 0 && <span className="w-5 h-5 rounded-full bg-white text-primary text-[10px] flex items-center justify-center">{activeInventoryFilterCount}</span>}<ChevronDown className={`w-4 h-4 transition-transform ${showInventoryFilters ? 'rotate-180' : ''}`} /></button>
@@ -1024,13 +1202,13 @@ export default function AdminDashboard() {
 
                 <section className="rounded-2xl border border-outline-variant/10 bg-surface-container-low p-5">
                   <div className="flex items-center gap-3"><Truck className="h-5 w-5 text-primary" /><div><h3 className="font-bold text-[#1A237E]">Shipment tracking</h3><p className="text-sm text-on-surface-variant">Add the carrier and tracking number for the customer.</p></div></div>
-                  {['shipped', 'delivered'].includes(String(selectedOrder.status).toLowerCase()) ? <div className="mt-4 grid gap-3 md:grid-cols-3">
+                  {['pending', 'paid', 'shipped'].includes(String(selectedOrder.status).toLowerCase()) ? <div className="mt-4 grid gap-3 md:grid-cols-3">
                     <label className="text-xs font-bold uppercase tracking-wider text-on-surface-variant">Carrier<input value={selectedOrder.tracking_carrier || ''} onChange={event => setSelectedOrder((current: any) => ({ ...current, tracking_carrier: event.target.value }))} maxLength={100} placeholder="e.g. USPS" className="mt-2 w-full rounded-xl border border-outline-variant/20 bg-white px-3 py-2.5 text-sm font-medium normal-case tracking-normal text-on-surface" /></label>
                     <label className="text-xs font-bold uppercase tracking-wider text-on-surface-variant">Tracking number<input value={selectedOrder.tracking_number || ''} onChange={event => setSelectedOrder((current: any) => ({ ...current, tracking_number: event.target.value }))} maxLength={100} placeholder="Enter tracking number" className="mt-2 w-full rounded-xl border border-outline-variant/20 bg-white px-3 py-2.5 text-sm font-medium normal-case tracking-normal text-on-surface" /></label>
                     <label className="text-xs font-bold uppercase tracking-wider text-on-surface-variant">Tracking URL (optional)<input value={selectedOrder.tracking_url || ''} onChange={event => setSelectedOrder((current: any) => ({ ...current, tracking_url: event.target.value }))} maxLength={500} type="url" placeholder="https://carrier.example/track" className="mt-2 w-full rounded-xl border border-outline-variant/20 bg-white px-3 py-2.5 text-sm font-medium normal-case tracking-normal text-on-surface" /></label>
-                    <div className="flex flex-wrap items-center gap-3 md:col-span-3"><button type="button" onClick={handleSaveTracking} disabled={trackingSaving} className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-white hover:bg-primary-dim disabled:opacity-60">{trackingSaving ? 'Saving…' : 'Save tracking details'}</button>{trackingSaveMessage && <p role="status" className={`text-sm font-semibold ${trackingSaveMessage.includes('saved') ? 'text-emerald-700' : 'text-red-700'}`}>{trackingSaveMessage}</p>}</div>
-                  </div> : <p className="mt-4 rounded-xl bg-white px-4 py-3 text-sm text-on-surface-variant">Tracking details can be added after the order is shipped.</p>}
-                  {selectedOrder.tracking_number && <div className="mt-4 flex flex-wrap items-center gap-2 text-sm"><span className="font-semibold">Current tracking:</span><span>{selectedOrder.tracking_carrier} · {selectedOrder.tracking_number}</span>{selectedOrder.tracking_url && <a href={selectedOrder.tracking_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-bold text-primary hover:underline">Open carrier page <ExternalLink className="h-3.5 w-3.5" /></a>}</div>}
+                    <div className="flex flex-wrap items-center justify-end gap-3 md:col-span-3">{trackingSaveMessage && <p role="status" className={`mr-auto text-sm font-semibold ${trackingSaveMessage.includes('saved') ? 'text-emerald-700' : 'text-red-700'}`}>{trackingSaveMessage}</p>}<button type="button" onClick={handleSaveTracking} disabled={trackingSaving} className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-white hover:bg-primary-dim disabled:opacity-60">{trackingSaving ? 'Saving…' : 'Save tracking details'}</button></div>
+                  </div> : <p className="mt-4 rounded-xl bg-white px-4 py-3 text-sm text-on-surface-variant">{String(selectedOrder.status).toLowerCase() === 'delivered' ? 'This order has been delivered. Tracking details are locked.' : 'This order has been cancelled. Tracking details are locked.'}</p>}
+                  {selectedOrder.tracking_number && <div className="mt-4 flex flex-wrap items-center gap-2 text-sm"><span className="font-semibold">Current tracking:</span><span>{selectedOrder.tracking_carrier} · {selectedOrder.tracking_number}</span>{isUsableTrackingUrl(selectedOrder.tracking_url) ? <a href={selectedOrder.tracking_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-bold text-primary hover:underline">Open carrier page <ExternalLink className="h-3.5 w-3.5" /></a> : selectedOrder.tracking_url && <span className="text-on-surface-variant">Tracking link unavailable</span>}</div>}
                 </section>
 
                 <div>

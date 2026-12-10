@@ -1,26 +1,37 @@
+import { authenticatedFetch } from '../services/authenticatedFetch';
 import { useState, useEffect } from 'react';
 import { motion } from 'motion/react';
-import { Search, Filter, Star, ArrowRight, Heart } from 'lucide-react';
+import { Search, Filter, Star, ArrowRight, Heart, LoaderCircle } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
+import SafeProductImage from '../components/SafeProductImage';
+import { useAuth } from '../context/AuthContext';
 
 export default function Shop() {
+  const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const categoryParam = searchParams.get('category') || 'All';
   const searchParam = searchParams.get('search') || '';
 
   const [products, setProducts] = useState<any[]>([]);
+  const [totalProducts, setTotalProducts] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [dbCategories, setDbCategories] = useState<any[]>([]);
   const [activeCategory, setActiveCategory] = useState(categoryParam);
   const [searchQuery, setSearchQuery] = useState(searchParam);
   const [wishlistIds, setWishlistIds] = useState<number[]>([]);
-  const [currentPage, setCurrentPage] = useState(1);
   const [showFilters, setShowFilters] = useState(false);
   const [inStockOnly, setInStockOnly] = useState(searchParams.get('inStock') === 'true');
   const [minPrice, setMinPrice] = useState(searchParams.get('minPrice') || '');
   const [maxPrice, setMaxPrice] = useState(searchParams.get('maxPrice') || '');
   const [minRating, setMinRating] = useState(searchParams.get('minRating') || '');
   const [sortBy, setSortBy] = useState<'price-asc' | 'price-desc' | 'rating' | 'category'>(searchParams.get('sort') as typeof sortBy || 'price-asc');
+  const [retryCount, setRetryCount] = useState(0);
   const ITEMS_PER_PAGE = 12;
+  const requestedPage = Number(searchParams.get('page') || 0);
+  const currentPageIndex = Number.isFinite(requestedPage) ? Math.max(0, requestedPage) : 0;
+  const currentPage = currentPageIndex + 1;
 
   useEffect(() => {
     const cat = searchParams.get('category') || 'All';
@@ -38,48 +49,36 @@ export default function Shop() {
     const params = new URLSearchParams(searchParams);
     if (activeCategory && activeCategory !== 'All') params.set('category', activeCategory);
     if (searchQuery) params.set('search', searchQuery);
-    params.set('page', '0'); params.set('size', '100');
+    params.set('page', String(currentPageIndex)); params.set('size', String(ITEMS_PER_PAGE));
     params.set('sortBy', sortBy === 'price-asc' || sortBy === 'price-desc' ? 'price' : sortBy === 'rating' ? 'rating' : 'category');
     params.set('direction', sortBy === 'price-asc' ? 'asc' : sortBy === 'category' ? 'asc' : 'desc');
-    fetch(`/api/products/search?${params.toString()}`)
+    setIsLoading(true);
+    setLoadError('');
+    authenticatedFetch(`/api/products/search?${params.toString()}`)
       .then(res => { if (!res.ok) throw new Error('Search request failed'); return res.json(); })
       .then(data => {
         setProducts(Array.isArray(data.content) ? data.content : []);
-        setCurrentPage(1);
-      }).catch(() => setProducts([]));
-  }, [activeCategory, searchQuery, searchParams, inStockOnly, minPrice, maxPrice, minRating, sortBy]);
+        setTotalProducts(Number(data.total_elements ?? data.totalElements ?? 0));
+        setTotalPages(Math.max(1, Number(data.total_pages ?? data.totalPages ?? 1)));
+      }).catch(error => {
+        setProducts([]);
+        setTotalProducts(0);
+        setTotalPages(1);
+        setLoadError(error instanceof Error ? error.message : 'Products could not be loaded.');
+      }).finally(() => setIsLoading(false));
+  }, [activeCategory, searchQuery, searchParams, inStockOnly, minPrice, maxPrice, minRating, sortBy, currentPageIndex, retryCount]);
 
   const setFilterParam = (key: string, value: string) => {
     const params = new URLSearchParams(searchParams);
     if (value) params.set(key, value); else params.delete(key);
+    if (key !== 'page') params.delete('page');
     setSearchParams(params);
-    setCurrentPage(1);
   };
-
-  const filteredProducts = products
-    .filter(product => !inStockOnly || Number(product.stock_quantity) > 0)
-    .sort((a, b) => {
-      if (sortBy === 'price-asc') return Number(a.price) - Number(b.price);
-      if (sortBy === 'price-desc') return Number(b.price) - Number(a.price);
-      if (sortBy === 'rating') return Number(b.rating || 0) - Number(a.rating || 0);
-      if (sortBy === 'category') {
-        const categoryA = String(a.category_name || a.category?.name || '');
-        const categoryB = String(b.category_name || b.category?.name || '');
-        return categoryA.localeCompare(categoryB, 'vi');
-      }
-      return 0;
-    });
-
-  const totalPages = Math.max(1, Math.ceil(filteredProducts.length / ITEMS_PER_PAGE));
-  const paginatedProducts = filteredProducts.slice(
-    (currentPage - 1) * ITEMS_PER_PAGE,
-    currentPage * ITEMS_PER_PAGE
-  );
 
   const handleCategoryClick = (cat: string) => {
     setActiveCategory(cat);
-    setCurrentPage(1);
     const newParams = new URLSearchParams(searchParams);
+    newParams.delete('page');
     if (cat !== 'All') {
       newParams.set('category', cat);
     } else {
@@ -93,8 +92,8 @@ export default function Shop() {
 
   const handleSearchChange = (val: string) => {
     setSearchQuery(val);
-    setCurrentPage(1);
     const newParams = new URLSearchParams(searchParams);
+    newParams.delete('page');
     if (val) {
       newParams.set('search', val);
       // Automatically reset category to 'All' when typing a search query so all matching products are found
@@ -114,35 +113,31 @@ export default function Shop() {
     setSortBy('price-asc');
     setActiveCategory('All');
     setSearchQuery('');
-    setCurrentPage(1);
     setSearchParams({});
   };
 
   useEffect(() => {
-    fetch('/api/categories').then(res => res.json()).then(data => setDbCategories(data));
+    authenticatedFetch('/api/categories').then(res => res.json()).then(data => setDbCategories(data));
   }, []);
 
   useEffect(() => {
-    const token = localStorage.getItem('token');
-    if (!token) return;
+    if (!user) return;
 
-    fetch('/api/wishlists', { headers: { Authorization: `Bearer ${token}` } })
+    authenticatedFetch('/api/wishlists')
       .then(res => res.ok ? res.json() : [])
       .then(data => setWishlistIds(Array.isArray(data) ? data.map((product: any) => product.id) : []))
       .catch(() => setWishlistIds([]));
-  }, []);
+  }, [user]);
 
   const toggleWishlist = async (productId: number) => {
-    const token = localStorage.getItem('token');
-    if (!token) {
+    if (!user) {
       alert('Please login to use wishlist');
       return;
     }
 
     const alreadySaved = wishlistIds.includes(productId);
-    const res = await fetch(`/api/wishlists/${productId}`, {
+    const res = await authenticatedFetch(`/api/wishlists/${productId}`, {
       method: alreadySaved ? 'DELETE' : 'POST',
-      headers: { Authorization: `Bearer ${token}` }
     });
 
     if (res.ok) {
@@ -174,7 +169,7 @@ export default function Shop() {
               className="w-full pl-10 pr-4 py-3 rounded-full bg-white border border-outline-variant/10 focus:ring-2 focus:ring-primary/20 transition-all"
             />
           </div>
-          <button onClick={() => setShowFilters(value => !value)} className={`px-6 py-3 border rounded-full font-bold flex items-center gap-2 transition-all ${showFilters || inStockOnly || sortBy !== 'price-asc' ? 'bg-primary text-on-primary border-primary' : 'bg-white border-outline-variant/10 hover:bg-surface'}`}>
+          <button onClick={() => setShowFilters(value => !value)} className={`shrink-0 px-5 py-3 border rounded-full font-bold flex items-center gap-2 transition-all ${showFilters || inStockOnly || minPrice || maxPrice || minRating || sortBy !== 'price-asc' ? 'bg-primary text-on-primary border-primary' : 'bg-white border-outline-variant/10 hover:bg-surface'}`} aria-expanded={showFilters}>
             <Filter className="w-4 h-4" /> Filter
           </button>
         </div>
@@ -205,8 +200,14 @@ export default function Shop() {
       </div>
 
       {/* Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
-        {paginatedProducts.map((item, idx) => (
+      <div aria-live="polite" className="mb-4 text-sm text-on-surface-variant">{isLoading ? 'Loading products…' : `Showing ${products.length ? currentPageIndex * ITEMS_PER_PAGE + 1 : 0}–${Math.min((currentPageIndex + 1) * ITEMS_PER_PAGE, totalProducts)} of ${totalProducts} products`}</div>
+
+      {loadError && <div role="alert" className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-700"><span>{loadError}</span><button type="button" onClick={() => setRetryCount(value => value + 1)} className="rounded-full border border-red-300 px-4 py-2 font-bold">Try again</button></div>}
+
+      {isLoading && products.length === 0 && <div className="flex justify-center py-20 text-on-surface-variant"><LoaderCircle className="h-6 w-6 animate-spin" /></div>}
+
+      <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 sm:gap-8 lg:grid-cols-4">
+        {products.map((item, idx) => (
           <motion.div 
             layout
             initial={{ opacity: 0, y: 20 }}
@@ -216,12 +217,7 @@ export default function Shop() {
           >
             <Link to={`/product/${item.id}`} className="group">
               <div className="relative aspect-square rounded-3xl overflow-hidden mb-4 bg-white">
-                <img 
-                  src={item.image_url} 
-                  alt={item.name} 
-                  className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-                  referrerPolicy="no-referrer"
-                />
+                <SafeProductImage src={item.image_url} alt={item.name} className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" />
                 <div className="absolute top-4 right-4 px-3 py-1 bg-white/80 backdrop-blur-md rounded-full text-[10px] font-bold uppercase tracking-widest text-primary">
                   {item.category_name}
                 </div>
@@ -243,7 +239,7 @@ export default function Shop() {
                   <h3 className="font-bold text-lg group-hover:text-primary transition-colors">{item.name}</h3>
                   <div className="flex items-center gap-1 text-tertiary">
                     <Star className="w-3 h-3 fill-current" />
-                    <span className="text-[10px] font-bold">4.9</span>
+                    <span className="text-[10px] font-bold">{Number(item.rating || 0) > 0 ? Number(item.rating).toFixed(1) : 'New'}</span>
                   </div>
                 </div>
                 <p className="text-on-surface-variant font-medium">${item.price}</p>
@@ -253,7 +249,7 @@ export default function Shop() {
         ))}
       </div>
 
-      {filteredProducts.length === 0 && (
+      {!isLoading && products.length === 0 && !loadError && (
         <div className="py-24 text-center">
           <p className="text-on-surface-variant text-lg">No products found matching your criteria.</p>
           <button 
@@ -270,7 +266,7 @@ export default function Shop() {
         <div className="mt-24 flex justify-center items-center gap-3">
           <button
             onClick={() => {
-              setCurrentPage(prev => Math.max(1, prev - 1));
+              setFilterParam('page', String(Math.max(0, currentPageIndex - 1)));
               window.scrollTo({ top: 300, behavior: 'smooth' });
             }}
             disabled={currentPage === 1}
@@ -283,7 +279,7 @@ export default function Shop() {
             <button
               key={page}
               onClick={() => {
-                setCurrentPage(page);
+                setFilterParam('page', String(page - 1));
                 window.scrollTo({ top: 300, behavior: 'smooth' });
               }}
               className={`w-12 h-12 rounded-full border border-outline-variant/20 flex items-center justify-center font-bold transition-all ${currentPage === page ? 'bg-primary text-on-primary shadow-lg shadow-primary/20 border-primary' : 'bg-white text-on-surface-variant hover:bg-surface'}`}
@@ -294,7 +290,7 @@ export default function Shop() {
 
           <button
             onClick={() => {
-              setCurrentPage(prev => Math.min(totalPages, prev + 1));
+              setFilterParam('page', String(Math.min(totalPages - 1, currentPageIndex + 1)));
               window.scrollTo({ top: 300, behavior: 'smooth' });
             }}
             disabled={currentPage === totalPages}

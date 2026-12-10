@@ -12,7 +12,7 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/admin/products/images")
 @RequiredArgsConstructor
-@PreAuthorize("hasAuthority('admin')")
+@PreAuthorize("hasAnyAuthority('admin', 'manager')")
 public class ProductImageController {
     private final ImageStorageService imageStorageService;
 

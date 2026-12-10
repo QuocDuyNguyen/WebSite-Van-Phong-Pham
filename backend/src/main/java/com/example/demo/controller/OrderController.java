@@ -18,6 +18,7 @@ import com.example.demo.service.CheckoutPricingService;
 import com.example.demo.security.UserDetailsImpl;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.transaction.annotation.Transactional;
@@ -67,7 +68,10 @@ public class OrderController {
     InventoryMovementService inventoryMovementService;
 
     @PostMapping("/quote")
-    public ResponseEntity<?> quoteOrder(@RequestBody OrderRequest request) {
+    public ResponseEntity<?> quoteOrder(@RequestBody OrderRequest request, Authentication authentication) {
+        if (isStaff(authentication)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Staff accounts cannot make purchases."));
+        }
         try {
             if (request == null || request.getItems() == null) return ResponseEntity.badRequest().body(Map.of("error", "Cart is empty or invalid."));
             List<Long> productIds = request.getItems().stream().map(OrderRequest.OrderItemRequest::getProductId).toList();
@@ -103,6 +107,9 @@ public class OrderController {
             @RequestBody OrderRequest orderRequest,
             @RequestHeader(value = "Idempotency-Key", required = false) String checkoutKey,
             Authentication authentication) {
+        if (isStaff(authentication)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Staff accounts cannot make purchases."));
+        }
         if (checkoutKey == null || checkoutKey.isBlank() || checkoutKey.length() > 100) {
             return ResponseEntity.badRequest().body(Map.of("error", "A valid Idempotency-Key is required"));
         }
@@ -218,6 +225,11 @@ public class OrderController {
             "status", order.getStatus(),
             "duplicate", false
         ));
+    }
+
+    private boolean isStaff(Authentication authentication) {
+        return authentication.getAuthorities().stream()
+                .anyMatch(authority -> "admin".equals(authority.getAuthority()) || "manager".equals(authority.getAuthority()));
     }
 
     @GetMapping("/{id}")

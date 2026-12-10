@@ -20,8 +20,7 @@ services:
       DB_URL: ${DB_URL:-jdbc:mysql://mysql:3306/stilo_db?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true}
       DB_USER: ${DB_USER:-root}
       DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
-      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
-      JWT_EXPIRATION: ${JWT_EXPIRATION:-86400000}
+      CLERK_ISSUER: ${CLERK_ISSUER:-https://working-locust-9386.clerk.accounts.dev}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       APP_LOG_LEVEL: ${APP_LOG_LEVEL:-INFO}
@@ -40,7 +39,10 @@ services:
       - stilo_uploads:/app/uploads
 
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
+      args:
+        VITE_CLERK_PUBLISHABLE_KEY: ${VITE_CLERK_PUBLISHABLE_KEY:?Set VITE_CLERK_PUBLISHABLE_KEY in .env}
     restart: unless-stopped
     depends_on:
       - backend

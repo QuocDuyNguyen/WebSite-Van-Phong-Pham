@@ -21,9 +21,6 @@ import AdminRoute from './components/AdminRoute';
 import AdminDashboard from './pages/AdminDashboard';
 import OrderDetail from './pages/OrderDetail';
 import Wishlist from './pages/Wishlist';
-import ForgotPassword from './pages/ForgotPassword';
-import ResetPassword from './pages/ResetPassword';
-import VerifyEmail from './pages/VerifyEmail';
 import { useEffect } from 'react';
 
 function ScrollToTop() {
@@ -45,10 +42,10 @@ function AppContent() {
   const location = useLocation();
 
   const isAdminRoute = location.pathname.startsWith('/admin');
-  const isAdmin = user?.role === 'admin';
+  const isStaff = user?.role === 'admin' || user?.role === 'manager';
+  const isStorefrontBrowseRoute = location.pathname === '/shop' || /^\/product\/[^/]+$/.test(location.pathname);
 
-  // Redirect admin to /admin if they try to access customer routes
-  if (isAdmin && !isAdminRoute) {
+  if (isStaff && !isAdminRoute && !isStorefrontBrowseRoute) {
     return <Navigate to="/admin" replace />;
   }
 
@@ -65,9 +62,9 @@ function AppContent() {
           <Route path="/shop" element={<Shop />} />
           <Route path="/product/:id" element={<ProductDetail />} />
           <Route path="/login" element={<Login />} />
-          <Route path="/forgot-password" element={<ForgotPassword />} />
-          <Route path="/reset-password" element={<ResetPassword />} />
-          <Route path="/verify-email" element={<VerifyEmail />} />
+          <Route path="/forgot-password" element={<Navigate to="/login" replace />} />
+          <Route path="/reset-password" element={<Navigate to="/login" replace />} />
+          <Route path="/verify-email" element={<Navigate to="/login" replace />} />
           <Route path="/signup" element={<Register />} />
           <Route path="/cart" element={<Cart />} />
           <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />

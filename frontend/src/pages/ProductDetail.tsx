@@ -1,34 +1,11 @@
+import { authenticatedFetch } from '../services/authenticatedFetch';
 import { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { Star, ShoppingBag, Heart, ShieldCheck, Truck, RotateCcw, ChevronRight } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
-
-function getOptionsForProduct(product: any) {
-  if (!product) return [];
-  const category = (product.category_name || product.category?.name || '').toLowerCase();
-  const name = (product.name || '').toLowerCase();
-  if (category.includes('paper') || category.includes('sketch') || name.includes('series') || name.includes('book')) {
-    return [
-      { name: 'Natural Vellum', hex: '#f5f5dc' },
-      { name: 'Blush Linen', hex: '#f8bbd0' },
-      { name: 'Charcoal Grey', hex: '#2f3336' },
-      { name: 'Deep Navy', hex: '#1A237E' },
-    ];
-  }
-  if (category.includes('pen') || category.includes('writing') || name.includes('pen')) {
-    return [
-      { name: 'Polished Brass', hex: '#d4af37' },
-      { name: 'Matte Black', hex: '#1c1c1c' },
-      { name: 'Sterling Silver', hex: '#c0c0c0' },
-    ];
-  }
-  return [
-    { name: 'Standard Edition', hex: '#1A237E' },
-    { name: 'Studio Dark', hex: '#2f3336' }
-  ];
-}
+import SafeProductImage from '../components/SafeProductImage';
 
 export default function ProductDetail() {
   const { id } = useParams();
@@ -36,30 +13,29 @@ export default function ProductDetail() {
   const { user } = useAuth();
   const [product, setProduct] = useState<any>(null);
   const [activeImage, setActiveImage] = useState<string>('');
-  const [selectedOption, setSelectedOption] = useState<string>('');
   const [quantity, setQuantity] = useState(1);
   const [isInWishlist, setIsInWishlist] = useState(false);
   const [relatedProducts, setRelatedProducts] = useState<any[]>([]);
   const [productReviews, setProductReviews] = useState<any[]>([]);
   const { addToCart, cartItems } = useCart();
+  const isStaff = user?.role === 'admin' || user?.role === 'manager';
 
   useEffect(() => {
     const controller = new AbortController();
     setProduct(null);
     setActiveImage('');
-    setSelectedOption('');
     setQuantity(1);
     setIsInWishlist(false);
     setRelatedProducts([]);
     setProductReviews([]);
     window.scrollTo({ top: 0, behavior: 'auto' });
 
-    fetch(`/api/reviews/product/${id}`, { signal: controller.signal })
+    authenticatedFetch(`/api/reviews/product/${id}`, { signal: controller.signal })
       .then(response => response.ok ? response.json() : [])
       .then(data => setProductReviews(Array.isArray(data) ? data : []))
       .catch(error => { if (error.name !== 'AbortError') setProductReviews([]); });
 
-    fetch(`/api/products/${id}`, { signal: controller.signal })
+    authenticatedFetch(`/api/products/${id}`, { signal: controller.signal })
       .then(res => {
         if (!res.ok) throw new Error('Product not found');
         return res.json();
@@ -69,13 +45,9 @@ export default function ProductDetail() {
         if (data?.image_url) {
           setActiveImage(data.image_url);
         }
-        const opts = getOptionsForProduct(data);
-        if (opts && opts.length > 0) {
-          setSelectedOption(opts[0].name);
-        }
         const category = data.category_name || data.category?.name;
         if (category) {
-          fetch(`/api/products?category=${encodeURIComponent(category)}`, { signal: controller.signal })
+          authenticatedFetch(`/api/products?category=${encodeURIComponent(category)}`, { signal: controller.signal })
             .then(response => response.ok ? response.json() : [])
             .then(items => setRelatedProducts(Array.isArray(items) ? items.filter((item: any) => item.id !== data.id).slice(0, 4) : []))
             .catch(error => { if (error.name !== 'AbortError') setRelatedProducts([]); });
@@ -85,10 +57,8 @@ export default function ProductDetail() {
       })
       .catch(error => { if (error.name !== 'AbortError') setProduct(null); });
     
-    const token = localStorage.getItem('token');
-    if (token) {
-      fetch('/api/wishlists', {
-        headers: { 'Authorization': `Bearer ${token}` },
+    if (user) {
+      authenticatedFetch('/api/wishlists', {
         signal: controller.signal
       })
       .then(res => res.ok ? res.json() : [])
@@ -99,11 +69,10 @@ export default function ProductDetail() {
     }
 
     return () => controller.abort();
-  }, [id]);
+  }, [id, user]);
 
   const toggleWishlist = async () => {
-    const token = localStorage.getItem('token');
-    if (!token) {
+    if (!user) {
       alert('Vui lòng đăng nhập để sử dụng danh sách yêu thích');
       navigate('/login');
       return;
@@ -111,9 +80,8 @@ export default function ProductDetail() {
     
     try {
       const method = isInWishlist ? 'DELETE' : 'POST';
-      const res = await fetch(`/api/wishlists/${id}`, {
+      const res = await authenticatedFetch(`/api/wishlists/${id}`, {
         method,
-        headers: { 'Authorization': `Bearer ${token}` }
       });
       if (res.ok) {
         setIsInWishlist(!isInWishlist);
@@ -126,11 +94,10 @@ export default function ProductDetail() {
 
   if (!product) return <div className="pt-32 pb-24 text-center text-lg font-bold text-on-surface-variant">Loading product details...</div>;
 
-  const options = getOptionsForProduct(product);
   const stock = product.stock_quantity !== undefined ? Number(product.stock_quantity) : 0;
   const reservedInCart = cartItems.filter(item => item.id === product.id).reduce((sum, item) => sum + item.quantity, 0);
   const availableStock = Math.max(0, stock - reservedInCart);
-  const ratingVal = product.rating ? Number(product.rating) : 4.9;
+  const ratingVal = Number(product.rating || 0);
   const categoryTitle = product.category_name || product.category?.name || 'Collection';
 
   return (
@@ -154,24 +121,14 @@ export default function ProductDetail() {
             animate={{ opacity: 1, scale: 1 }}
             className="aspect-[4/5] rounded-3xl overflow-hidden bg-white border border-outline-variant/10 shadow-lg"
           >
-            <img 
-              src={activeImage || product.image_url} 
-              alt={product.name} 
-              className="w-full h-full object-cover transition-all duration-300"
-              referrerPolicy="no-referrer"
-            />
+            <SafeProductImage src={activeImage || product.image_url} alt={product.name} loading="eager" className="h-full w-full object-cover transition-all duration-300" />
           </motion.div>
           <div className="flex gap-4">
             <div 
               onClick={() => setActiveImage(product.image_url)}
               className={`w-24 h-24 rounded-xl overflow-hidden cursor-pointer border-2 transition-all ${activeImage === product.image_url ? 'border-primary ring-2 ring-primary/20 scale-105' : 'border-transparent opacity-70 hover:opacity-100'}`}
             >
-              <img 
-                src={product.image_url} 
-                alt="Main" 
-                className="w-full h-full object-cover"
-                referrerPolicy="no-referrer"
-              />
+              <SafeProductImage src={product.image_url} alt={`${product.name} main image`} className="h-full w-full object-cover" />
             </div>
           </div>
         </div>
@@ -185,7 +142,7 @@ export default function ProductDetail() {
                   <Star key={i} className={`w-4 h-4 ${i <= Math.round(ratingVal) ? 'fill-current text-tertiary' : 'text-outline-variant'}`} />
                 ))}
               </div>
-              <span className="text-sm font-bold">({ratingVal.toFixed(1)} / 5.0 Rating)</span>
+              <span className="text-sm font-bold">{ratingVal > 0 ? `(${ratingVal.toFixed(1)} / 5.0 Rating)` : 'Not yet rated'}</span>
             </div>
             <h1 className="text-5xl font-bold text-[#1A237E] mb-4">{product.name}</h1>
             <p className="text-3xl font-headline font-medium text-on-surface">${Number(product.price).toFixed(2)}</p>
@@ -195,27 +152,7 @@ export default function ProductDetail() {
             {product.description || 'Không có mô tả chi tiết cho sản phẩm này.'}
           </p>
 
-          {/* Options */}
-          <div className="space-y-8 mb-12">
-            {options.length > 0 && (
-              <div>
-                <p className="text-sm font-bold uppercase tracking-widest mb-4">
-                  Option: <span className="text-primary">{selectedOption}</span>
-                </p>
-                <div className="flex gap-4">
-                  {options.map((opt) => (
-                    <button 
-                      key={opt.name}
-                      onClick={() => setSelectedOption(opt.name)}
-                      className={`w-10 h-10 rounded-full border-2 transition-all ${selectedOption === opt.name ? 'border-primary ring-2 ring-primary/20 scale-110 shadow-md' : 'border-transparent opacity-80 hover:opacity-100'}`}
-                      style={{ backgroundColor: opt.hex }}
-                      title={opt.name}
-                    />
-                  ))}
-                </div>
-              </div>
-            )}
-
+          {!isStaff && <div className="mb-12">
             <div>
               <p className="text-sm font-bold uppercase tracking-widest mb-4">Quantity</p>
               <div className="flex items-center gap-4">
@@ -253,10 +190,10 @@ export default function ProductDetail() {
                 </p>
               </div>
             </div>
-          </div>
+          </div>}
 
           {/* Actions */}
-          <div className="flex gap-4 mb-12">
+          {isStaff ? <div className="mb-12 rounded-2xl border border-primary/15 bg-primary/5 px-5 py-4 text-sm font-semibold text-primary">Staff accounts can browse products but cannot add items or place orders.</div> : <div className="flex gap-4 mb-12">
             <button 
               type="button"
               onClick={() => {
@@ -272,7 +209,6 @@ export default function ProductDetail() {
                   image_url: product.image_url,
                   category_name: categoryTitle,
                   quantity: quantity,
-                  color: selectedOption,
                   stock_quantity: stock
                 });
                 if (added) {
@@ -298,7 +234,7 @@ export default function ProductDetail() {
             >
               <Heart className={`w-6 h-6 ${isInWishlist ? 'fill-current' : 'group-hover:fill-current'}`} />
             </button>
-          </div>
+          </div>}
 
           {/* Features */}
           <div className="grid grid-cols-3 gap-4 py-8 border-y border-outline-variant/10">
@@ -342,7 +278,7 @@ export default function ProductDetail() {
               return (
                 <Link key={item.id} to={`/product/${item.id}`} className="group block">
                   <div className="relative aspect-square rounded-3xl overflow-hidden bg-white mb-4 border border-outline-variant/10">
-                    <img src={item.image_url} alt={item.name} className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105" referrerPolicy="no-referrer" />
+                    <SafeProductImage src={item.image_url} alt={item.name} className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" />
                     {itemStock <= 0 && <span className="absolute inset-x-4 bottom-4 py-2 rounded-full bg-white/90 backdrop-blur-md text-center text-xs font-bold uppercase tracking-wider text-red-600">Out of Stock</span>}
                   </div>
                   <div className="flex items-start justify-between gap-3">

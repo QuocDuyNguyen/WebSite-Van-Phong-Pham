@@ -2,6 +2,7 @@ import { motion } from 'motion/react';
 import { ArrowRight, Star } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useState, useEffect } from 'react';
+import SafeProductImage from '../components/SafeProductImage';
 
 export default function Home() {
   const [categories, setCategories] = useState<any[]>([]);
@@ -55,7 +56,7 @@ export default function Home() {
             </p>
             <div className="flex items-center gap-6">
               <Link to="/shop" className="px-8 py-4 bg-primary text-on-primary rounded-full font-bold hover:bg-primary-dim transition-all hover:scale-105 flex items-center gap-2">
-                Shop The Atelier <ArrowRight className="w-5 h-5" />
+              Shop Stilo <ArrowRight className="w-5 h-5" />
               </Link>
               <Link to="/about" className="px-8 py-4 border-2 border-primary text-primary rounded-full font-bold hover:bg-primary/5 transition-all">
                 Our Philosophy
@@ -84,12 +85,7 @@ export default function Home() {
                 whileHover={{ y: -10 }}
                 className="relative group cursor-pointer overflow-hidden rounded-3xl aspect-[4/5]"
               >
-                <img
-                  src={cat.image_url}
-                  alt={cat.name}
-                  className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-110"
-                  referrerPolicy="no-referrer"
-                />
+                <SafeProductImage src={cat.image_url} alt={cat.name} className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-110" />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
                 <div className="absolute bottom-8 left-8 right-8 text-white">
                   <p className="text-xs font-bold uppercase tracking-widest mb-2 opacity-80">{cat.count || 0} Items</p>
@@ -113,12 +109,7 @@ export default function Home() {
             {essentials.map((item) => (
               <Link to={`/product/${item.id}`} key={item.id} className="group">
                 <div className="relative aspect-square rounded-2xl overflow-hidden mb-4 bg-white">
-                  <img
-                    src={item.image_url}
-                    alt={item.name}
-                    className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-                    referrerPolicy="no-referrer"
-                  />
+                  <SafeProductImage src={item.image_url} alt={item.name} className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" />
                   <span className="absolute bottom-4 right-4 w-10 h-10 bg-white rounded-full flex items-center justify-center shadow-lg opacity-0 translate-y-4 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-300">
                     <ArrowRight className="w-5 h-5 text-primary" />
                   </span>

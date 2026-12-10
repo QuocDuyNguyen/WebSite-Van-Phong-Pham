@@ -1,3 +1,4 @@
+import { authenticatedFetch } from '../services/authenticatedFetch';
 import { useState, useEffect, type FormEvent } from 'react';
 import { motion } from 'motion/react';
 import { User, Package, Heart, Settings, LogOut, ChevronRight, MapPin, CreditCard, Trash2 } from 'lucide-react';
@@ -32,7 +33,7 @@ export default function Profile() {
   const [wishlist, setWishlist] = useState<any[]>([]);
   const [activeTab, setActiveTab] = useState<'orders' | 'wishlist' | 'addresses' | 'payments' | 'settings'>('orders');
   const [isEditingProfile, setIsEditingProfile] = useState(false);
-  const [profileForm, setProfileForm] = useState({ fullName: user?.full_name || '', password: '' });
+  const [profileForm, setProfileForm] = useState({ fullName: user?.full_name || '' });
   const [addresses, setAddresses] = useState<AddressItem[]>(() => {
     const saved = localStorage.getItem(ADDRESS_STORAGE_KEY);
     return saved ? JSON.parse(saved) : [];
@@ -57,7 +58,7 @@ export default function Profile() {
     const fetchOrders = async () => {
       const token = localStorage.getItem('token');
       try {
-        const res = await fetch('/api/orders', {
+        const res = await authenticatedFetch('/api/orders', {
           headers: { Authorization: `Bearer ${token}` }
         });
         if (res.ok) setOrders(await res.json());
@@ -69,7 +70,7 @@ export default function Profile() {
     const fetchWishlist = async () => {
       const token = localStorage.getItem('token');
       try {
-        const res = await fetch('/api/wishlists', {
+        const res = await authenticatedFetch('/api/wishlists', {
           headers: { Authorization: `Bearer ${token}` }
         });
         if (res.ok) setWishlist(await res.json());
@@ -86,18 +87,17 @@ export default function Profile() {
     e.preventDefault();
     const token = localStorage.getItem('token');
     try {
-      const res = await fetch('/api/auth/profile', {
+      const res = await authenticatedFetch('/api/auth/profile', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({
           fullName: profileForm.fullName,
-          password: profileForm.password
         })
       });
       if (res.ok) {
-        alert('Profile updated successfully! Please log out and log in again to see changes.');
+        alert('Profile updated successfully.');
         setIsEditingProfile(false);
-        setProfileForm({ ...profileForm, password: '' });
+        window.location.reload();
       }
     } catch (error) {
       console.error(error);
@@ -162,7 +162,7 @@ export default function Profile() {
 
   const removeWishlistItem = async (productId: number) => {
     const token = localStorage.getItem('token');
-    const res = await fetch(`/api/wishlists/${productId}`, {
+    const res = await authenticatedFetch(`/api/wishlists/${productId}`, {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${token}` }
     });
@@ -344,7 +344,6 @@ export default function Profile() {
                 <h2 className="text-2xl font-bold text-[#1A237E] mb-6">Edit Profile & Password</h2>
                 <form onSubmit={handleUpdateProfile} className="space-y-4 max-w-xl">
                   <input type="text" value={profileForm.fullName} onChange={e => setProfileForm({ ...profileForm, fullName: e.target.value })} placeholder="Full Name" className="w-full px-4 py-3 border border-outline-variant/20 rounded-xl" />
-                  <input type="password" value={profileForm.password} onChange={e => setProfileForm({ ...profileForm, password: e.target.value })} placeholder="New Password (optional)" className="w-full px-4 py-3 border border-outline-variant/20 rounded-xl" />
                   <button type="submit" className="px-8 py-3 rounded-full bg-primary text-on-primary font-bold">Save Changes</button>
                 </form>
               </div>
