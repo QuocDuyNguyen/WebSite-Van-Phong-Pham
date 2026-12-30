@@ -36,6 +36,7 @@ import { CartProvider } from './context/CartContext';
 // Đã thêm useAuth vào dòng import dưới đây
 import { AuthProvider, useAuth } from './context/AuthContext';
 import Chatbot from './components/Chatbot';
+import { ToastProvider } from './context/ToastContext';
 
 function AppContent() {
   const { user } = useAuth();
@@ -69,6 +70,7 @@ function AppContent() {
           <Route path="/cart" element={<Cart />} />
           <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
           <Route path="/orders/:id" element={<ProtectedRoute><OrderDetail /></ProtectedRoute>} />
+          <Route path="/wishlist" element={<Navigate to="/wishlists" replace />} />
           <Route path="/wishlists" element={<ProtectedRoute><Wishlist /></ProtectedRoute>} />
           <Route path="/about" element={<About />} />
           <Route path="/contact" element={<Contact />} />
@@ -87,7 +89,9 @@ export default function App() {
     <AuthProvider>
       <CartProvider>
         <Router>
-          <AppContent />
+          <ToastProvider>
+            <AppContent />
+          </ToastProvider>
         </Router>
       </CartProvider>
     </AuthProvider>

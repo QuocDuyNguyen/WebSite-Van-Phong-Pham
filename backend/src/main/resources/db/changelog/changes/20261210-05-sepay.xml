@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.29.xsd">
+  <changeSet id="20261210-09-sepay-currency-snapshot" author="stilo">
+    <addColumn tableName="orders">
+      <column name="exchange_rate" type="DECIMAL(18,6)"/>
+      <column name="exchange_rate_at" type="DATETIME"/>
+      <column name="amount_vnd" type="DECIMAL(18,0)"/>
+    </addColumn>
+  </changeSet>
+</databaseChangeLog>

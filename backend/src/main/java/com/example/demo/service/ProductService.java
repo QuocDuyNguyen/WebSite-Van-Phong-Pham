@@ -1,6 +1,7 @@
 package com.example.demo.service;
 
 import com.example.demo.entity.Product;
+import com.example.demo.dto.ProductResponse;
 import com.example.demo.exception.ResourceNotFoundException;
 import com.example.demo.repository.ProductRepository;
 import lombok.RequiredArgsConstructor;
@@ -23,17 +24,17 @@ public class ProductService {
     private final ProductRepository productRepository;
 
     @Transactional(readOnly = true)
-    public List<Product> findAll(String category, String search) {
-        return productRepository.filterProducts(normalize(category), normalize(search));
+    public List<ProductResponse> findAll(String category, String search) {
+        return productRepository.filterProducts(normalize(category), normalize(search)).stream().map(ProductResponse::from).toList();
     }
 
     @Transactional(readOnly = true)
-    public Page<Product> search(String category, String search, int page, int size, String sortBy, String direction) {
+    public Page<ProductResponse> search(String category, String search, int page, int size, String sortBy, String direction) {
         return search(category, search, null, null, false, null, page, size, sortBy, direction);
     }
 
     @Transactional(readOnly = true)
-    public Page<Product> search(String category, String search, java.math.BigDecimal minPrice, java.math.BigDecimal maxPrice,
+    public Page<ProductResponse> search(String category, String search, java.math.BigDecimal minPrice, java.math.BigDecimal maxPrice,
                                 boolean inStock, java.math.BigDecimal minRating, int page, int size, String sortBy, String direction) {
         int safePage = Math.max(page, 0);
         int safeSize = Math.min(Math.max(size, 1), 100);
@@ -42,13 +43,25 @@ public class ProductService {
         String sortProperty = "category".equals(safeSort) ? "category.name" : safeSort;
         Pageable pageable = PageRequest.of(safePage, safeSize, Sort.by(safeDirection, sortProperty));
         log.debug("Searching products category={}, search={}, page={}, size={}, sort={}:{}", category, search, safePage, safeSize, safeSort, safeDirection);
-        return productRepository.searchFiltered(normalize(category), normalize(search), minPrice, maxPrice, inStock, minRating, pageable);
+        return productRepository.searchFiltered(normalize(category), normalize(search), minPrice, maxPrice, inStock, minRating, pageable)
+                .map(ProductResponse::from);
     }
 
     @Transactional(readOnly = true)
-    public Product findById(Long id) {
+    public ProductResponse findById(Long id) {
         return productRepository.findById(id)
+                .map(ProductResponse::from)
                 .orElseThrow(() -> new ResourceNotFoundException("Product not found: " + id));
+    }
+
+    @Transactional(readOnly = true)
+    public List<ProductResponse> findLowStock(int threshold) {
+        return productRepository.findByStockQuantityLessThanEqualOrderByStockQuantityAsc(threshold).stream()
+                .map(ProductResponse::from).toList();
+    }
+
+    public ProductResponse toResponse(Product product) {
+        return ProductResponse.from(product);
     }
 
     private String normalize(String value) {

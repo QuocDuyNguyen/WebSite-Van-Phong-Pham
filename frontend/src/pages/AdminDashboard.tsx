@@ -4,8 +4,12 @@ import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import { Package, LogOut, DollarSign, Plus, Edit2, Trash2, Box, Search, Filter, ChevronDown, X, LayoutDashboard, Eye, MapPin, CreditCard, UserRound, AlertTriangle, Activity, RefreshCw, Truck, ExternalLink, BarChart3 } from 'lucide-react';
 import { isUsableTrackingUrl } from '../utils/trackingUrl';
+import AdminProductVariants from '../components/AdminProductVariants';
+import AdminInventoryLots from '../components/AdminInventoryLots';
+import { useToast } from '../context/ToastContext';
 
 export default function AdminDashboard() {
+  const { notify } = useToast();
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState<'dashboard' | 'orders' | 'products' | 'reports' | 'coupons' | 'promotions' | 'users'>('dashboard');
@@ -34,6 +38,7 @@ export default function AdminDashboard() {
 
   const [orders, setOrders] = useState<any[]>([]);
   const [selectedOrder, setSelectedOrder] = useState<any>(null);
+  const [adminDetail, setAdminDetail] = useState<{ title: string; fields: Array<{ label: string; value: string }> } | null>(null);
   const [orderDetailLoading, setOrderDetailLoading] = useState(false);
   const [orderDetailError, setOrderDetailError] = useState('');
   const [trackingSaving, setTrackingSaving] = useState(false);
@@ -56,6 +61,10 @@ export default function AdminDashboard() {
   const [inventoryDateOrder, setInventoryDateOrder] = useState<'desc' | 'asc'>('desc');
   const ADMIN_ITEMS_PER_PAGE = 12;
 
+  const openAdminDetail = (title: string, values: Record<string, unknown>) => {
+    setAdminDetail({ title, fields: Object.entries(values).map(([label, value]) => ({ label, value: value == null || value === '' ? '—' : String(value) })) });
+  };
+
   const filteredAdminOrders = orders
     .filter(order => orderStatusFilter === 'all' || order.status === orderStatusFilter)
     .sort((first, second) => {
@@ -75,18 +84,10 @@ export default function AdminDashboard() {
     { label: 'Cancelled', count: orders.filter(order => String(order.status).toLowerCase() === 'cancelled').length, status: 'cancelled', icon: AlertTriangle }
   ];
 
-  const successfulOrdersByDate = orders.reduce<Record<string, number>>((counts, order) => {
-    if (['paid', 'shipped', 'delivered'].includes(String(order.status).toLowerCase())) {
-      const date = String(order.created_at || '').slice(0, 10);
-      if (date) counts[date] = (counts[date] || 0) + 1;
-    }
-    return counts;
-  }, {});
-
   const activeRevenueValue = activeRevenueDate && reportData?.daily_revenue?.[activeRevenueDate] !== undefined
     ? Number(reportData.daily_revenue[activeRevenueDate])
     : null;
-  const activeRevenueOrderCount = activeRevenueDate ? successfulOrdersByDate[activeRevenueDate] || 0 : 0;
+  const activeRevenueOrderCount = activeRevenueDate ? Number(reportData?.daily_paid_orders?.[activeRevenueDate] || 0) : 0;
   const formatReportDate = (date: string) => {
     const [year, month, day] = date.split('-').map(Number);
     return new Intl.DateTimeFormat('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(year, month - 1, day)));
@@ -135,6 +136,7 @@ export default function AdminDashboard() {
   const [editingProduct, setEditingProduct] = useState<any>(null);
   const [productToDelete, setProductToDelete] = useState<any>(null);
   const [productSaveError, setProductSaveError] = useState('');
+  const [stockReason, setStockReason] = useState('');
   const [imageUploading, setImageUploading] = useState(false);
   const [imageUploadMessage, setImageUploadMessage] = useState('');
   const productFormRef = useRef<HTMLDivElement>(null);
@@ -312,12 +314,12 @@ export default function AdminDashboard() {
         fetchProducts();
       } else {
         const message = await res.text();
-        alert(message || 'Unable to update the order status.');
+        notify(message || 'Unable to update the order status.', 'error');
         fetchOrders();
       }
     } catch (error) {
       console.error(error);
-      alert('Unable to connect to the server.');
+      notify('Unable to connect to the server.', 'error');
       fetchOrders();
     }
   };
@@ -402,7 +404,8 @@ export default function AdminDashboard() {
           price: Number(productForm.price),
           category_id: Number(productForm.category_id),
           stock_quantity: Number(productForm.stock_quantity),
-          image_url: productForm.image_url
+          image_url: productForm.image_url,
+          stock_reason: stockReason
         })
       });
       if (!res.ok) {
@@ -417,6 +420,7 @@ export default function AdminDashboard() {
       }
       setProductForm({ name: '', description: '', price: '', category_id: '1', stock_quantity: '', image_url: '' });
       setEditingProduct(null);
+      setStockReason('');
       fetchProducts();
       setAdminForm(null);
     } catch (error) {
@@ -458,17 +462,18 @@ export default function AdminDashboard() {
         fetchProducts();
       } else {
         const errorData = await res.json().catch(() => ({}));
-        alert(`Unable to delete product: ${errorData.error || errorData.message || 'System error'}`);
+        notify(`Unable to delete product: ${errorData.error || errorData.message || 'System error'}`, 'error');
       }
     } catch (error) {
       console.error(error);
-      alert('A connection error occurred while deleting the product');
+      notify('A connection error occurred while deleting the product.', 'error');
     }
   };
 
   const startEditProduct = (product: any) => {
     setProductSaveError('');
     setEditingProduct(product);
+    setStockReason('');
     setProductForm({
       name: product.name,
       description: product.description || '',
@@ -485,6 +490,7 @@ export default function AdminDashboard() {
     setProductSaveError('');
     setImageUploadMessage('');
     setEditingProduct(null);
+    setStockReason('');
     setProductForm({ name: '', description: '', price: '', category_id: '1', stock_quantity: '', image_url: '' });
     setAdminForm('product');
   };
@@ -597,9 +603,9 @@ export default function AdminDashboard() {
                 <div className="hidden grid-cols-[minmax(0,1fr)_minmax(150px,220px)] gap-4 border-b border-outline-variant/15 bg-surface-container-low px-5 py-3 text-xs font-bold uppercase tracking-wide text-on-surface-variant sm:grid">
                   <span>Account</span><span>Role</span>
                 </div>
-                {filteredManagedUsers.map(item => <div key={item.id} className="grid grid-cols-1 items-center gap-3 border-b border-outline-variant/10 px-5 py-4 last:border-0 sm:grid-cols-[minmax(0,1fr)_minmax(150px,220px)] sm:gap-4">
+                {filteredManagedUsers.map(item => <div key={item.id} role="group" tabIndex={0} aria-label={`View details for ${item.fullName || item.email}`} onClick={() => openAdminDetail('User account', { Name: item.fullName || 'Customer', Email: item.email, Role: item.role, 'Clerk user ID': item.clerkUserId || item.clerk_user_id, 'Account ID': item.id })} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openAdminDetail('User account', { Name: item.fullName || 'Customer', Email: item.email, Role: item.role, 'Clerk user ID': item.clerkUserId || item.clerk_user_id, 'Account ID': item.id }); } }} className="grid cursor-pointer grid-cols-1 items-center gap-3 border-b border-outline-variant/10 px-5 py-4 transition hover:bg-surface/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary last:border-0 sm:grid-cols-[minmax(0,1fr)_minmax(150px,220px)] sm:gap-4">
                   <div className="min-w-0"><p className="truncate font-bold text-on-surface">{item.fullName || 'Customer'}</p><p className="truncate text-sm text-on-surface-variant">{item.email}</p></div>
-                  <select aria-label={`Role for ${item.email}`} value={item.role} disabled={roleSavingId === item.id} onChange={event => updateManagedUserRole(item.id, event.target.value)} className="w-full rounded-xl border border-outline-variant/20 bg-white px-3 py-2.5 text-sm font-semibold text-on-surface disabled:opacity-60"><option value="user">Customer</option><option value="manager">Sales manager</option><option value="admin">Administrator</option></select>
+                  <select aria-label={`Role for ${item.email}`} value={item.role} disabled={roleSavingId === item.id} onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()} onChange={event => updateManagedUserRole(item.id, event.target.value)} className="w-full rounded-xl border border-outline-variant/20 bg-white px-3 py-2.5 text-sm font-semibold text-on-surface disabled:opacity-60"><option value="user">Customer</option><option value="manager">Sales manager</option><option value="admin">Administrator</option></select>
                 </div>)}
                 {filteredManagedUsers.length === 0 && <div className="px-6 py-12 text-center"><p className="font-bold text-on-surface">{managedUsers.length === 0 ? 'No linked user accounts found.' : 'No users match these filters.'}</p><p className="mt-1 text-sm text-on-surface-variant">{managedUsers.length > 0 && 'Try a different search or clear the filters.'}</p>{activeRoleFilterCount > 0 && <button type="button" onClick={clearRoleFilters} className="mt-4 rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-on-primary">Clear filters</button>}</div>}
               </div>
@@ -625,8 +631,8 @@ export default function AdminDashboard() {
                 <label className="text-xs font-bold uppercase text-primary">Expires at (optional)<input type="datetime-local" value={groupForm.expiresAt} onChange={e => setGroupForm({ ...groupForm, expiresAt: e.target.value })} className="mt-2 w-full rounded-xl bg-surface-container-low px-4 py-3 text-sm normal-case" /></label>
                 <div className="flex justify-end gap-3 sm:col-span-2"><button type="button" onClick={() => setAdminForm(null)} className="rounded-xl border border-outline-variant/20 px-5 py-3 font-bold text-on-surface-variant hover:bg-surface">Cancel</button><button className="rounded-xl bg-primary px-6 py-3 font-bold text-on-primary">Create category offer</button></div>
               </form></div>}
-            <div className="grid gap-6 xl:grid-cols-2"><div className="rounded-2xl bg-white p-6 shadow-sm"><h3 className="mb-4 text-xl font-bold text-primary">Combos</h3>{promotions.combos.map((combo: any) => <div key={combo.id} className="border-b py-3 last:border-0"><p className="font-bold">{combo.name} · {combo.discount_type === 'PERCENT' ? `${combo.discount_value}%` : `$${combo.discount_value}`}</p><p className="text-sm text-on-surface-variant">{combo.product_names.join(' + ')} · {combo.used_count}{combo.max_uses ? ` / ${combo.max_uses}` : ' uses'}{combo.expires_at ? ` · Expires ${new Date(combo.expires_at).toLocaleString('en-US')}` : ''}</p></div>)}{promotions.combos.length === 0 && <p className="text-sm text-on-surface-variant">No combos yet.</p>}</div>
-              <div className="rounded-2xl bg-white p-6 shadow-sm"><h3 className="mb-4 text-xl font-bold text-primary">Category offers</h3>{promotions.category_promotions.map((offer: any) => <div key={offer.id} className="border-b py-3 last:border-0"><p className="font-bold">{offer.name} · {offer.discount_type === 'PERCENT' ? `${offer.discount_value}%` : `$${offer.discount_value}`}</p><p className="text-sm text-on-surface-variant">{offer.category_name} · Buy {offer.minimum_quantity}+ · {offer.used_count}{offer.max_uses ? ` / ${offer.max_uses}` : ' uses'}{offer.expires_at ? ` · Expires ${new Date(offer.expires_at).toLocaleString('en-US')}` : ''}</p></div>)}{promotions.category_promotions.length === 0 && <p className="text-sm text-on-surface-variant">No category offers yet.</p>}</div></div>
+            <div className="grid gap-6 xl:grid-cols-2"><div className="rounded-2xl bg-white p-6 shadow-sm"><h3 className="mb-4 text-xl font-bold text-primary">Combos</h3>{promotions.combos.map((combo: any) => <button type="button" key={combo.id} onClick={() => openAdminDetail('Combo details', { Name: combo.name, Products: combo.product_names.join(' + '), Discount: combo.discount_type === 'PERCENT' ? `${combo.discount_value}%` : `$${combo.discount_value}`, Uses: `${combo.used_count}${combo.max_uses ? ` / ${combo.max_uses}` : ' / unlimited'}`, 'Expires at': combo.expires_at ? new Date(combo.expires_at).toLocaleString('en-US') : 'No expiry' })} className="block w-full border-b py-3 text-left transition hover:bg-surface/60 last:border-0"><p className="font-bold">{combo.name} · {combo.discount_type === 'PERCENT' ? `${combo.discount_value}%` : `$${combo.discount_value}`}</p><p className="text-sm text-on-surface-variant">{combo.product_names.join(' + ')} · {combo.used_count}{combo.max_uses ? ` / ${combo.max_uses}` : ' uses'}{combo.expires_at ? ` · Expires ${new Date(combo.expires_at).toLocaleString('en-US')}` : ''}</p><span className="mt-1 inline-block text-xs font-bold text-primary">View details</span></button>)}{promotions.combos.length === 0 && <p className="text-sm text-on-surface-variant">No combos yet.</p>}</div>
+              <div className="rounded-2xl bg-white p-6 shadow-sm"><h3 className="mb-4 text-xl font-bold text-primary">Category offers</h3>{promotions.category_promotions.map((offer: any) => <button type="button" key={offer.id} onClick={() => openAdminDetail('Category offer details', { Name: offer.name, Category: offer.category_name, 'Minimum quantity': offer.minimum_quantity, Discount: offer.discount_type === 'PERCENT' ? `${offer.discount_value}%` : `$${offer.discount_value}`, Uses: `${offer.used_count}${offer.max_uses ? ` / ${offer.max_uses}` : ' / unlimited'}`, 'Expires at': offer.expires_at ? new Date(offer.expires_at).toLocaleString('en-US') : 'No expiry' })} className="block w-full border-b py-3 text-left transition hover:bg-surface/60 last:border-0"><p className="font-bold">{offer.name} · {offer.discount_type === 'PERCENT' ? `${offer.discount_value}%` : `$${offer.discount_value}`}</p><p className="text-sm text-on-surface-variant">{offer.category_name} · Buy {offer.minimum_quantity}+ · {offer.used_count}{offer.max_uses ? ` / ${offer.max_uses}` : ' uses'}{offer.expires_at ? ` · Expires ${new Date(offer.expires_at).toLocaleString('en-US')}` : ''}</p><span className="mt-1 inline-block text-xs font-bold text-primary">View details</span></button>)}{promotions.category_promotions.length === 0 && <p className="text-sm text-on-surface-variant">No category offers yet.</p>}</div></div>
           </section>}
           {activeTab === 'coupons' && <section className="space-y-6"><div className="flex flex-wrap items-end justify-between gap-4"><div><h2 className="text-3xl font-black text-[#1A237E]">Coupons</h2><p className="mt-1 text-on-surface-variant">Create percentage or fixed discounts with minimum spend, expiry and usage limits.</p></div><button type="button" onClick={() => { setCouponMessage(''); setAdminForm('coupon'); }} className="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-3 font-bold text-on-primary shadow-md shadow-primary/15 hover:bg-primary-dim"><Plus className="h-4 w-4" /> Create coupon</button></div>
             {adminForm === 'coupon' && <div onClick={() => setAdminForm(null)} className="fixed inset-0 z-[110] flex items-start justify-center overflow-y-auto bg-[#10143b]/45 p-4 pt-[8vh] backdrop-blur-sm sm:p-8"><form role="dialog" aria-modal="true" aria-labelledby="coupon-form-title" onClick={event => event.stopPropagation()} onSubmit={createCoupon} className="grid w-full max-w-3xl gap-5 rounded-3xl bg-white p-6 shadow-2xl md:grid-cols-2 md:p-8">
@@ -639,22 +645,22 @@ export default function AdminDashboard() {
               <label className="text-xs font-bold uppercase text-primary">Expires at<input type="datetime-local" value={couponForm.expiresAt} onChange={e => setCouponForm({ ...couponForm, expiresAt: e.target.value })} className="mt-2 w-full rounded-xl bg-surface-container-low px-4 py-3 text-sm normal-case" /></label>
               <div className="flex flex-wrap items-center justify-between gap-4 border-t border-outline-variant/10 pt-4 md:col-span-2"><button type="button" onClick={() => setAdminForm(null)} className="rounded-xl border border-outline-variant/20 px-5 py-3 font-bold text-on-surface-variant hover:bg-surface">Cancel</button><div className="flex items-center gap-4"><button className="rounded-xl bg-primary px-6 py-3 font-bold text-on-primary">Create coupon</button>{couponMessage && <p role="status" className="text-sm font-semibold text-secondary">{couponMessage}</p>}</div></div>
             </form></div>}
-            <div className="overflow-x-auto rounded-2xl bg-white shadow-sm"><table className="w-full min-w-[720px] text-left text-sm"><thead><tr className="border-b text-xs uppercase text-on-surface-variant"><th className="p-4">Code</th><th className="p-4">Discount</th><th className="p-4">Minimum</th><th className="p-4">Uses</th><th className="p-4">Expires</th><th className="p-4">Status</th></tr></thead><tbody>{coupons.map(coupon => <tr key={coupon.id} className="border-b last:border-0"><td className="p-4 font-bold">{coupon.code}</td><td className="p-4">{coupon.discount_type === 'PERCENT' ? `${coupon.discount_value}%` : `$${coupon.discount_value}`}</td><td className="p-4">${coupon.minimum_order_amount}</td><td className="p-4">{coupon.used_count}{coupon.max_uses ? ` / ${coupon.max_uses}` : ' / ∞'}</td><td className="p-4">{coupon.expires_at ? new Date(coupon.expires_at).toLocaleDateString('en-US') : 'No expiry'}</td><td className="p-4">{coupon.active ? 'Active' : 'Inactive'}</td></tr>)}</tbody></table>{coupons.length === 0 && <p className="p-8 text-center text-on-surface-variant">No coupons created yet.</p>}</div>
+            <div className="overflow-x-auto rounded-2xl bg-white shadow-sm"><table className="w-full min-w-[720px] text-left text-sm"><thead><tr className="border-b text-xs uppercase text-on-surface-variant"><th className="p-4">Code</th><th className="p-4">Discount</th><th className="p-4">Minimum</th><th className="p-4">Uses</th><th className="p-4">Expires</th><th className="p-4">Status</th></tr></thead><tbody>{coupons.map(coupon => <tr key={coupon.id} tabIndex={0} onClick={() => openAdminDetail('Coupon details', { Code: coupon.code, Discount: coupon.discount_type === 'PERCENT' ? `${coupon.discount_value}%` : `$${coupon.discount_value}`, 'Minimum order': `$${coupon.minimum_order_amount}`, Uses: `${coupon.used_count}${coupon.max_uses ? ` / ${coupon.max_uses}` : ' / unlimited'}`, 'Expires at': coupon.expires_at ? new Date(coupon.expires_at).toLocaleString('en-US') : 'No expiry', Status: coupon.active ? 'Active' : 'Inactive' })} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openAdminDetail('Coupon details', { Code: coupon.code, Discount: coupon.discount_type === 'PERCENT' ? `${coupon.discount_value}%` : `$${coupon.discount_value}`, 'Minimum order': `$${coupon.minimum_order_amount}`, Uses: `${coupon.used_count}${coupon.max_uses ? ` / ${coupon.max_uses}` : ' / unlimited'}`, 'Expires at': coupon.expires_at ? new Date(coupon.expires_at).toLocaleString('en-US') : 'No expiry', Status: coupon.active ? 'Active' : 'Inactive' }); } }} className="cursor-pointer border-b transition hover:bg-surface/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary last:border-0"><td className="p-4 font-bold">{coupon.code}</td><td className="p-4">{coupon.discount_type === 'PERCENT' ? `${coupon.discount_value}%` : `$${coupon.discount_value}`}</td><td className="p-4">${coupon.minimum_order_amount}</td><td className="p-4">{coupon.used_count}{coupon.max_uses ? ` / ${coupon.max_uses}` : ' / ∞'}</td><td className="p-4">{coupon.expires_at ? new Date(coupon.expires_at).toLocaleDateString('en-US') : 'No expiry'}</td><td className="p-4">{coupon.active ? 'Active' : 'Inactive'}</td></tr>)}</tbody></table>{coupons.length === 0 && <p className="p-8 text-center text-on-surface-variant">No coupons created yet.</p>}</div>
           </section>}
           {activeTab === 'reports' && <section className="space-y-6">
-            <div className="flex flex-wrap items-end justify-between gap-4"><div><h2 className="text-3xl font-black text-[#1A237E]">Sales reports</h2><p className="mt-1 text-on-surface-variant">Revenue includes paid, shipped and delivered orders; cancelled and pending orders are excluded.</p></div>
+            <div className="flex flex-wrap items-end justify-between gap-4"><div><h2 className="text-3xl font-black text-[#1A237E]">Sales reports</h2><p className="mt-1 text-on-surface-variant">Revenue is based on recorded payments minus refunds.</p></div>
               <div className="flex flex-wrap items-end gap-3"><label className="text-xs font-bold text-primary">From<input type="date" value={reportFrom} onChange={e => setReportFrom(e.target.value)} className="mt-1 block rounded-xl border border-outline-variant/20 bg-white px-3 py-2 text-sm text-on-surface" /></label><label className="text-xs font-bold text-primary">To<input type="date" value={reportTo} onChange={e => setReportTo(e.target.value)} className="mt-1 block rounded-xl border border-outline-variant/20 bg-white px-3 py-2 text-sm text-on-surface" /></label><button onClick={fetchReport} className="rounded-xl bg-primary px-5 py-2.5 font-bold text-on-primary">Apply dates</button></div></div>
             {reportError && <p role="alert" className="rounded-xl bg-red-50 p-4 font-semibold text-red-700">{reportError}</p>}
             {reportData && <><div className="grid gap-4 sm:grid-cols-3"><article className="rounded-2xl bg-white p-6 shadow-sm"><p className="text-xs font-bold uppercase text-on-surface-variant">Revenue</p><p className="mt-2 text-3xl font-black text-[#1A237E]">${Number(reportData.revenue).toFixed(2)}</p></article><article className="rounded-2xl bg-white p-6 shadow-sm"><p className="text-xs font-bold uppercase text-on-surface-variant">Successful orders</p><p className="mt-2 text-3xl font-black text-[#1A237E]">{reportData.successful_orders}</p></article><article className="rounded-2xl bg-white p-6 shadow-sm"><p className="text-xs font-bold uppercase text-on-surface-variant">Average order value</p><p className="mt-2 text-3xl font-black text-[#1A237E]">${Number(reportData.average_order_value).toFixed(2)}</p></article></div>
-              <div className="rounded-2xl bg-white p-6 shadow-sm"><div className="mb-5 flex flex-wrap items-end justify-between gap-2"><div><h3 className="text-xl font-bold text-[#1A237E]">Daily revenue</h3><p className="mt-1 text-sm text-on-surface-variant">Revenue by order date · hover or focus a bar for the exact amount</p></div>{Object.keys(reportData.daily_revenue || {}).length > 0 && <p className="text-xs font-semibold text-on-surface-variant">Peak day: ${Math.max(...Object.values(reportData.daily_revenue as Record<string, number>).map(Number)).toFixed(2)}</p>}</div>
+              <div className="rounded-2xl bg-white p-6 shadow-sm"><div className="mb-5 flex flex-wrap items-end justify-between gap-2"><div><h3 className="text-xl font-bold text-[#1A237E]">Daily revenue</h3><p className="mt-1 text-sm text-on-surface-variant">Revenue by payment date · hover or focus a bar for the exact amount</p></div>{Object.keys(reportData.daily_revenue || {}).length > 0 && <p className="text-xs font-semibold text-on-surface-variant">Peak day: ${Math.max(...Object.values(reportData.daily_revenue as Record<string, number>).map(Number)).toFixed(2)}</p>}</div>
               {activeRevenueDate && activeRevenueValue !== null ? <div role="status" aria-live="polite" className="mb-4 grid grid-cols-2 gap-3 rounded-xl border border-primary/10 bg-primary/[0.035] p-4 sm:grid-cols-4">
                 <div className="col-span-2 sm:col-span-1"><p className="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">Selected day</p><p className="mt-1 text-sm font-bold text-[#1A237E]">{formatReportDate(activeRevenueDate)}</p></div>
                 <div><p className="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">Revenue</p><p className="mt-1 text-lg font-black text-primary">${activeRevenueValue.toFixed(2)}</p></div>
                 <div><p className="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">Successful orders</p><p className="mt-1 text-lg font-black text-[#1A237E]">{activeRevenueOrderCount} {activeRevenueOrderCount === 1 ? 'order' : 'orders'}</p></div>
                 <div><p className="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">Share of period</p><p className="mt-1 text-lg font-black text-[#1A237E]">{Number(reportData.revenue) > 0 ? (activeRevenueValue / Number(reportData.revenue) * 100).toFixed(1) : '0.0'}%</p></div>
               </div> : <p className="mb-4 rounded-xl bg-surface-container-low px-4 py-3 text-sm text-on-surface-variant">Hover over or focus a bar to see its daily breakdown.</p>}
-              {Object.keys(reportData.daily_revenue || {}).length === 0 ? <p className="rounded-xl bg-surface-container-low px-4 py-8 text-center text-on-surface-variant">No successful sales in this date range.</p> : (() => { const entries = Object.entries(reportData.daily_revenue as Record<string, number>).slice(-30); const max = Math.max(...entries.map(([, value]) => Number(value)), 1); return <div className="overflow-x-auto rounded-xl border border-outline-variant/10 bg-surface-container-low/30 px-4 pt-4"><div role="group" aria-label="Daily revenue bar chart" className="flex h-64 min-w-max items-stretch gap-2 border-b border-outline-variant/20" style={{ backgroundImage: 'linear-gradient(to bottom, rgba(100, 116, 139, 0.12) 1px, transparent 1px)', backgroundSize: '100% 25%' }}>{entries.map(([date, value]) => <div key={date} tabIndex={0} title={`${formatReportDate(date)} · $${Number(value).toFixed(2)} · ${successfulOrdersByDate[date] || 0} successful orders`} onMouseEnter={() => setActiveRevenueDate(date)} onFocus={() => setActiveRevenueDate(date)} aria-label={`${formatReportDate(date)}: $${Number(value).toFixed(2)}, ${successfulOrdersByDate[date] || 0} successful orders`} className="group flex h-full w-12 shrink-0 flex-col items-center outline-none"><div className="flex w-full flex-1 items-end justify-center px-1"><div className="w-full rounded-t-md bg-primary/80 shadow-sm transition-colors group-hover:bg-primary group-focus:bg-primary" style={{ height: `${Math.max(4, Number(value) / max * 100)}%`, minHeight: 8 }} /></div><span className="mt-2 h-5 whitespace-nowrap text-[10px] font-medium text-on-surface-variant">{date.slice(5)}</span></div>)}</div><div className="flex justify-between py-2 text-[10px] text-on-surface-variant"><span>$0</span><span>${max.toFixed(2)} peak</span></div></div>; })()}</div>
-              <div className="rounded-2xl bg-white p-6 shadow-sm"><h3 className="mb-4 text-xl font-bold text-[#1A237E]">Best-selling products</h3>{reportData.best_sellers.length === 0 ? <p className="text-on-surface-variant">No successful sales in this date range.</p> : <div className="space-y-4">{reportData.best_sellers.map((item: any) => { const max = Math.max(...reportData.best_sellers.map((v: any) => Number(v.units_sold))); return <div key={item.product_id}><div className="mb-1 flex justify-between gap-4 text-sm"><span className="font-semibold">{item.product_name}</span><span>{item.units_sold} units · ${Number(item.sales).toFixed(2)}</span></div><div className="h-2 overflow-hidden rounded-full bg-surface-container-low"><div className="h-full rounded-full bg-primary" style={{ width: `${Math.max(4, Number(item.units_sold) / max * 100)}%` }} /></div></div>})}</div>}</div></>}
+              {Object.keys(reportData.daily_revenue || {}).length === 0 ? <p className="rounded-xl bg-surface-container-low px-4 py-8 text-center text-on-surface-variant">No successful sales in this date range.</p> : (() => { const entries = Object.entries(reportData.daily_revenue as Record<string, number>).slice(-30); const max = Math.max(...entries.map(([, value]) => Number(value)), 1); return <div className="overflow-x-auto rounded-xl border border-outline-variant/10 bg-surface-container-low/30 px-4 pt-4"><div role="group" aria-label="Daily revenue bar chart" className="flex h-64 min-w-max items-stretch gap-2 border-b border-outline-variant/20" style={{ backgroundImage: 'linear-gradient(to bottom, rgba(100, 116, 139, 0.12) 1px, transparent 1px)', backgroundSize: '100% 25%' }}>{entries.map(([date, value]) => <div key={date} tabIndex={0} title={`${formatReportDate(date)} · $${Number(value).toFixed(2)} · ${reportData.daily_paid_orders?.[date] || 0} successful orders`} onMouseEnter={() => setActiveRevenueDate(date)} onFocus={() => setActiveRevenueDate(date)} aria-label={`${formatReportDate(date)}: $${Number(value).toFixed(2)}, ${reportData.daily_paid_orders?.[date] || 0} successful orders`} className="group flex h-full w-12 shrink-0 flex-col items-center outline-none"><div className="flex w-full flex-1 items-end justify-center px-1"><div className="w-full rounded-t-md bg-primary/80 shadow-sm transition-colors group-hover:bg-primary group-focus:bg-primary" style={{ height: `${Math.max(4, Number(value) / max * 100)}%`, minHeight: 8 }} /></div><span className="mt-2 h-5 whitespace-nowrap text-[10px] font-medium text-on-surface-variant">{date.slice(5)}</span></div>)}</div><div className="flex justify-between py-2 text-[10px] text-on-surface-variant"><span>$0</span><span>${max.toFixed(2)} peak</span></div></div>; })()}</div>
+              <div className="rounded-2xl bg-white p-6 shadow-sm"><h3 className="mb-4 text-xl font-bold text-[#1A237E]">Best-selling products</h3>{reportData.best_sellers.length === 0 ? <p className="text-on-surface-variant">No successful sales in this date range.</p> : <div className="space-y-4">{reportData.best_sellers.map((item: any) => { const max = Math.max(...reportData.best_sellers.map((v: any) => Number(v.units_sold))); return <button type="button" key={item.product_id} onClick={() => openAdminDetail('Best-selling product', { Product: item.product_name, 'Product ID': item.product_id, 'Units sold': item.units_sold, Sales: `$${Number(item.sales).toFixed(2)}` })} className="block w-full rounded-xl p-2 text-left transition hover:bg-surface-container-low focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"><div className="mb-1 flex justify-between gap-4 text-sm"><span className="font-semibold">{item.product_name}</span><span>{item.units_sold} units · ${Number(item.sales).toFixed(2)}</span></div><div className="h-2 overflow-hidden rounded-full bg-surface-container-low"><div className="h-full rounded-full bg-primary" style={{ width: `${Math.max(4, Number(item.units_sold) / max * 100)}%` }} /></div><span className="mt-1 block text-xs font-bold text-primary">View details</span></button>})}</div>}</div></>}
           </section>}
           {activeTab === 'orders' && (
             <div className="bg-white rounded-3xl border border-outline-variant/10 shadow-lg shadow-primary/5 overflow-hidden">
@@ -714,7 +720,10 @@ export default function AdminDashboard() {
                       <tr
                         key={order.id}
                         onClick={() => openOrderDetail(order.id)}
-                        className="hover:bg-surface/50 transition-colors cursor-pointer"
+                        onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openOrderDetail(order.id); } }}
+                        tabIndex={0}
+                        aria-label={`Open order ${order.id} details`}
+                        className="hover:bg-surface/50 transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
                       >
                         <td className="p-6 font-bold text-[#1A237E]">#{order.id}</td>
                         <td className="p-6">
@@ -728,6 +737,7 @@ export default function AdminDashboard() {
                             value={order.status}
                             disabled={['delivered', 'cancelled'].includes(order.status)}
                             onClick={(e) => e.stopPropagation()}
+                            onKeyDown={e => e.stopPropagation()}
                             onChange={(e) => handleStatusChange(order.id, e.target.value)}
                             className="bg-surface-container-low border border-outline-variant/20 rounded-lg px-3 py-2 text-xs font-bold uppercase tracking-widest focus:ring-2 focus:ring-primary/20 disabled:opacity-60 disabled:cursor-not-allowed"
                             title={['delivered', 'cancelled'].includes(order.status) ? 'This order status is final and cannot be updated.' : 'Update order status'}
@@ -804,12 +814,13 @@ export default function AdminDashboard() {
                   </div>
                   <div className="space-y-2">
                     <label className="text-xs font-bold uppercase tracking-widest text-primary">Stock</label>
-                    <input ref={stockInputRef} required min="0" value={productForm.stock_quantity} onChange={e => setProductForm({ ...productForm, stock_quantity: e.target.value })} type="number" className="w-full px-4 py-3 rounded-xl bg-surface-container-low border border-outline-variant/10" />
+                    <input ref={stockInputRef} required min="0" disabled={Boolean(editingProduct?.variants?.length)} value={productForm.stock_quantity} onChange={e => setProductForm({ ...productForm, stock_quantity: e.target.value })} type="number" className="w-full px-4 py-3 rounded-xl bg-surface-container-low border border-outline-variant/10 disabled:opacity-60" />
                   </div>
                   <div className="space-y-2 md:col-span-2 lg:col-span-5">
                     <label className="text-xs font-bold uppercase tracking-widest text-primary">Product Details</label>
                     <textarea required rows={4} value={productForm.description} onChange={e => setProductForm({ ...productForm, description: e.target.value })} placeholder="Describe the product, materials, features, and recommended use..." className="w-full px-4 py-3 rounded-xl bg-surface-container-low border border-outline-variant/10 resize-y" />
                   </div>
+                  {editingProduct && !editingProduct.variants?.length && Number(productForm.stock_quantity) !== Number(editingProduct.stock_quantity) && <label className="space-y-2 md:col-span-2 lg:col-span-5 text-xs font-bold uppercase tracking-widest text-primary">Reason for stock change<input required value={stockReason} onChange={event => setStockReason(event.target.value)} className="block w-full rounded-xl border border-outline-variant/10 bg-surface-container-low px-4 py-3 text-sm font-medium normal-case tracking-normal" /></label>}
                   <div className="space-y-2 lg:col-span-4">
                     <label className="text-xs font-bold uppercase tracking-widest text-primary">Product image</label>
                     <input value={productForm.image_url} onChange={e => setProductForm({ ...productForm, image_url: e.target.value })} type="url" placeholder="Paste an image URL or upload a JPEG/PNG" className="w-full px-4 py-3 rounded-xl bg-surface-container-low border border-outline-variant/10" />
@@ -823,6 +834,8 @@ export default function AdminDashboard() {
                     </button>
                   </div>
                 </form>
+                {editingProduct && <AdminProductVariants productId={editingProduct.id} productStock={Number(productForm.stock_quantity)} onSaved={async () => { const response = await authenticatedFetch(`/api/products/${editingProduct.id}`); if (response.ok) { const updated = await response.json(); setEditingProduct(updated); setProductForm(current => ({ ...current, stock_quantity: String(updated.stock_quantity) })); } await fetchProducts(); }} />}
+                {editingProduct && <AdminInventoryLots productId={editingProduct.id} variants={editingProduct.variants || []} onSaved={async () => { const response = await authenticatedFetch(`/api/products/${editingProduct.id}`); if (response.ok) { const updated = await response.json(); setEditingProduct(updated); setProductForm(current => ({ ...current, stock_quantity: String(updated.stock_quantity) })); } await fetchProducts(); }} />}
               </div></div>}
 
               {/* Product Table */}
@@ -859,7 +872,7 @@ export default function AdminDashboard() {
                     </thead>
                     <tbody className="divide-y divide-outline-variant/10 text-sm">
                       {paginatedAdminProducts.map(product => (
-                        <tr key={product.id} className="hover:bg-surface/50 transition-colors">
+                        <tr key={product.id} tabIndex={0} onClick={() => startEditProduct(product)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); startEditProduct(product); } }} aria-label={`Open product details for ${product.name}`} className="cursor-pointer hover:bg-surface/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary transition-colors">
                           <td className="p-6 flex items-center gap-4">
                             <img src={product.image_url} alt={product.name} className="w-10 h-10 rounded-lg object-cover" />
                             <span className="font-bold text-on-surface">{product.name}</span>
@@ -873,10 +886,10 @@ export default function AdminDashboard() {
                           </td>
                           <td className="p-6 text-on-surface-variant text-xs">{product.created_at ? new Date(product.created_at).toLocaleDateString('en-US') : '—'}</td>
                           <td className="p-6 text-right">
-                            <button onClick={() => startEditProduct(product)} className="p-2 text-on-surface-variant hover:text-primary transition-colors">
+                            <button onClick={event => { event.stopPropagation(); startEditProduct(product); }} aria-label={`Edit ${product.name}`} className="p-2 text-on-surface-variant hover:text-primary transition-colors">
                               <Edit2 className="w-4 h-4" />
                             </button>
-                            <button onClick={() => setProductToDelete(product)} className="p-2 text-on-surface-variant hover:text-red-500 transition-colors ml-2">
+                            <button onClick={event => { event.stopPropagation(); setProductToDelete(product); }} disabled={Boolean(product.variants?.length)} title={product.variants?.length ? 'Products with colors cannot be deleted' : 'Delete product'} aria-label={`Delete ${product.name}`} className="p-2 text-on-surface-variant hover:text-red-500 transition-colors ml-2 disabled:cursor-not-allowed disabled:opacity-30">
                               <Trash2 className="w-4 h-4" />
                             </button>
                           </td>
@@ -952,7 +965,7 @@ export default function AdminDashboard() {
                     {filteredInventoryMovements.map(movement => {
                       const increase = Number(movement.stock_after) > Number(movement.stock_before);
                       const actionLabels: Record<string, string> = { INITIAL_STOCK: 'Initial stock', ADMIN_ADJUSTMENT: 'Admin adjustment', ORDER_PLACED: 'Order placed', ORDER_CANCELLED: 'Order cancelled' };
-                      return <tr key={movement.id} className="transition-colors hover:bg-surface/50"><td className="max-w-[220px] truncate px-5 py-4 font-semibold text-on-surface" title={movement.product_name}>{movement.product_name}</td><td className="px-5 py-4"><span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold ${increase ? 'bg-emerald-50 text-emerald-800' : 'bg-blue-50 text-blue-800'}`}>{actionLabels[movement.movement_type] || String(movement.movement_type).replaceAll('_', ' ')}</span></td><td className="px-5 py-4 font-semibold">{movement.quantity}</td><td className="px-5 py-4"><span className="inline-flex items-center gap-1 font-semibold"><span className={increase ? 'text-emerald-700' : 'text-blue-700'}>{increase ? '+' : '−'}{movement.quantity}</span><span className="text-on-surface-variant">({movement.stock_before} → {movement.stock_after})</span></span></td><td className="px-5 py-4 text-on-surface-variant">{movement.reference_type ? `${movement.reference_type} #${movement.reference_id}` : '—'}</td><td className="whitespace-nowrap px-5 py-4 text-xs text-on-surface-variant">{movement.created_at ? new Date(movement.created_at).toLocaleString('en-US') : '—'}</td></tr>;
+                      return <tr key={movement.id} tabIndex={0} onClick={() => openAdminDetail('Inventory activity', { Product: movement.product_name, Activity: actionLabels[movement.movement_type] || String(movement.movement_type).replaceAll('_', ' '), Quantity: movement.quantity, 'Stock before': movement.stock_before, 'Stock after': movement.stock_after, Reference: movement.reference_type ? `${movement.reference_type} #${movement.reference_id}` : '—', Date: movement.created_at ? new Date(movement.created_at).toLocaleString('en-US') : '—' })} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openAdminDetail('Inventory activity', { Product: movement.product_name, Activity: actionLabels[movement.movement_type] || String(movement.movement_type).replaceAll('_', ' '), Quantity: movement.quantity, 'Stock before': movement.stock_before, 'Stock after': movement.stock_after, Reference: movement.reference_type ? `${movement.reference_type} #${movement.reference_id}` : '—', Date: movement.created_at ? new Date(movement.created_at).toLocaleString('en-US') : '—' }); } }} aria-label={`View inventory activity for ${movement.product_name}`} className="cursor-pointer transition-colors hover:bg-surface/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"><td className="max-w-[220px] truncate px-5 py-4 font-semibold text-on-surface" title={movement.product_name}>{movement.product_name}</td><td className="px-5 py-4"><span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold ${increase ? 'bg-emerald-50 text-emerald-800' : 'bg-blue-50 text-blue-800'}`}>{actionLabels[movement.movement_type] || String(movement.movement_type).replaceAll('_', ' ')}</span></td><td className="px-5 py-4 font-semibold">{movement.quantity}</td><td className="px-5 py-4"><span className="inline-flex items-center gap-1 font-semibold"><span className={increase ? 'text-emerald-700' : 'text-blue-700'}>{increase ? '+' : '−'}{movement.quantity}</span><span className="text-on-surface-variant">({movement.stock_before} → {movement.stock_after})</span></span></td><td className="px-5 py-4 text-on-surface-variant">{movement.reference_type ? `${movement.reference_type} #${movement.reference_id}` : '—'}</td><td className="whitespace-nowrap px-5 py-4 text-xs text-on-surface-variant">{movement.created_at ? new Date(movement.created_at).toLocaleString('en-US') : '—'}</td></tr>;
                     })}
                     {filteredInventoryMovements.length === 0 && <tr><td colSpan={6} className="px-5 py-14 text-center"><div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-surface-container-low text-on-surface-variant"><Activity className="h-6 w-6" /></div><p className="font-bold text-[#1A237E]">{inventoryLoading ? 'Loading inventory activity…' : inventoryMovements.length === 0 ? 'No inventory activity yet' : 'No matching activity'}</p><p className="mt-1 text-sm text-on-surface-variant">{inventoryMovements.length > 0 ? 'Try another search term or activity type.' : 'Stock changes will appear here as orders are placed or inventory is updated.'}</p></td></tr>}
                   </tbody></table>
@@ -1137,8 +1150,8 @@ export default function AdminDashboard() {
                           </thead>
                           <tbody className="divide-y divide-outline-variant/10 text-sm">
                             {filteredOrders.map(order => (
-                              <tr key={order.id} className="hover:bg-surface/50 transition-colors">
-                                <td className="p-6"><button onClick={() => openOrderDetail(order.id)} className="font-bold text-[#1A237E] hover:text-primary hover:underline">#{order.id}</button></td>
+                              <tr key={order.id} tabIndex={0} onClick={() => openOrderDetail(order.id)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openOrderDetail(order.id); } }} aria-label={`Open order ${order.id} details`} className="cursor-pointer hover:bg-surface/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary transition-colors">
+                                <td className="p-6"><button onClick={event => { event.stopPropagation(); openOrderDetail(order.id); }} className="font-bold text-[#1A237E] hover:text-primary hover:underline">#{order.id}</button></td>
                                 <td className="p-6">
                                   <p className="font-bold text-on-surface">{order.customer_name}</p>
                                   <p className="text-xs text-on-surface-variant">{order.customer_email}</p>
@@ -1168,6 +1181,17 @@ export default function AdminDashboard() {
           })()}
         </main>
       </div>
+
+      {adminDetail && <div onClick={() => setAdminDetail(null)} className="fixed inset-0 z-[110] flex items-center justify-center bg-black/45 p-4 backdrop-blur-sm" role="presentation">
+        <section role="dialog" aria-modal="true" aria-labelledby="admin-detail-title" onClick={event => event.stopPropagation()} className="w-full max-w-xl overflow-hidden rounded-3xl bg-white shadow-2xl">
+          <div className="flex items-center justify-between gap-4 border-b border-outline-variant/10 px-6 py-5">
+            <div><p className="text-xs font-bold uppercase tracking-widest text-primary">Record details</p><h2 id="admin-detail-title" className="mt-1 text-2xl font-black text-[#1A237E]">{adminDetail.title}</h2></div>
+            <button type="button" onClick={() => setAdminDetail(null)} aria-label="Close record details" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface-container-low text-on-surface-variant hover:bg-surface"><X className="h-5 w-5" /></button>
+          </div>
+          <dl className="grid gap-3 p-6 sm:grid-cols-2">{adminDetail.fields.map(field => <div key={field.label} className="min-w-0 rounded-2xl bg-surface-container-low px-4 py-3"><dt className="text-xs font-bold uppercase tracking-wide text-on-surface-variant">{field.label}</dt><dd className="mt-1 break-words text-sm font-semibold text-on-surface">{field.value}</dd></div>)}</dl>
+          <div className="flex justify-end border-t border-outline-variant/10 px-6 py-4"><button type="button" onClick={() => setAdminDetail(null)} className="rounded-xl bg-primary px-5 py-2.5 text-sm font-bold text-on-primary hover:bg-primary-dim">Close</button></div>
+        </section>
+      </div>}
 
       {(selectedOrder || orderDetailLoading || orderDetailError) && (
         <div onClick={closeOrderDetail} className="fixed inset-0 z-[100] bg-black/45 backdrop-blur-sm p-4 md:p-8 flex items-center justify-center">
@@ -1217,7 +1241,7 @@ export default function AdminDashboard() {
                     {selectedOrder.items.map((item: any) => (
                       <div key={item.id} className="flex items-center gap-4 p-4 rounded-2xl bg-surface-container-low">
                         {item.image_url ? <img src={item.image_url} alt={item.product_name} className="w-16 h-16 rounded-xl object-cover bg-white" /> : <div className="w-16 h-16 rounded-xl bg-white flex items-center justify-center"><Package className="w-6 h-6 text-on-surface-variant" /></div>}
-                        <div className="flex-1 min-w-0"><p className="font-bold truncate">{item.product_name}</p><p className="text-sm text-on-surface-variant">{item.category_name} · Quantity: {item.quantity}</p><p className="text-xs text-on-surface-variant mt-1">${Number(item.unit_price).toFixed(2)} each</p></div>
+                        <div className="flex-1 min-w-0"><p className="font-bold truncate">{item.product_name}</p><p className="text-sm text-on-surface-variant">{item.category_name}{item.color_name ? ` · ${item.color_name}` : ''} · Quantity: {item.quantity}</p><p className="text-xs text-on-surface-variant mt-1">${Number(item.unit_price).toFixed(2)} each</p></div>
                         <p className="font-bold text-primary shrink-0">${(Number(item.unit_price) * Number(item.quantity)).toFixed(2)}</p>
                       </div>
                     ))}

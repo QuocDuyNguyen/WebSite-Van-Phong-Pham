@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.29.xsd">
+  <changeSet id="20261210-07-seed-known-colors" author="stilo">
+    <sql>
+      INSERT INTO product_variants (product_id, color_name, color_hex, image_url, stock_quantity, active)
+      SELECT p.id, 'Burgundy', '#800020', NULL, p.stock_quantity, true FROM products p WHERE p.id = 11 AND p.name = 'Softcover Velvet Notebook' AND NOT EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id = p.id);
+      INSERT INTO product_variants (product_id, color_name, color_hex, image_url, stock_quantity, active)
+      SELECT p.id, 'Black', '#171717', NULL, p.stock_quantity, true FROM products p WHERE p.id = 23 AND p.name = 'Pocket Black Paper Notebook' AND NOT EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id = p.id);
+      INSERT INTO product_variants (product_id, color_name, color_hex, image_url, stock_quantity, active)
+      SELECT p.id, 'Obsidian Black', '#121316', NULL, p.stock_quantity, true FROM products p WHERE p.id = 27 AND p.name = 'Classic Obsidian Fountain Pen' AND NOT EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id = p.id);
+      INSERT INTO product_variants (product_id, color_name, color_hex, image_url, stock_quantity, active)
+      SELECT p.id, 'Sapphire Blue', '#0F52BA', NULL, p.stock_quantity, true FROM products p WHERE p.id = 28 AND p.name = 'Sapphire Blue Calligraphy Pen' AND NOT EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id = p.id);
+      INSERT INTO product_variants (product_id, color_name, color_hex, image_url, stock_quantity, active)
+      SELECT p.id, 'Emerald Green', '#008F62', NULL, p.stock_quantity, true FROM products p WHERE p.id = 29 AND p.name = 'Emerald Green Inkwell' AND NOT EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id = p.id);
+      INSERT INTO product_variants (product_id, color_name, color_hex, image_url, stock_quantity, active)
+      SELECT p.id, 'Rose Gold', '#B76E79', NULL, p.stock_quantity, true FROM products p WHERE p.id = 31 AND p.name = 'Rose Gold Fineliner Set' AND NOT EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id = p.id);
+      INSERT INTO product_variants (product_id, color_name, color_hex, image_url, stock_quantity, active)
+      SELECT p.id, 'Charcoal', '#36454F', NULL, p.stock_quantity, true FROM products p WHERE p.id = 32 AND p.name = 'Charcoal Matte Rollerball Pen' AND NOT EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id = p.id);
+      INSERT INTO product_variants (product_id, color_name, color_hex, image_url, stock_quantity, active)
+      SELECT p.id, 'Indigo Blue', '#3F51A8', NULL, p.stock_quantity, true FROM products p WHERE p.id = 46 AND p.name = 'Indigo Blue Fountain Pen Ink' AND NOT EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id = p.id);
+      INSERT INTO product_variants (product_id, color_name, color_hex, image_url, stock_quantity, active)
+      SELECT p.id, 'Cobalt Blue', '#0047AB', NULL, p.stock_quantity, true FROM products p WHERE p.id = 48 AND p.name = 'Ceramic Body Rollerball' AND NOT EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id = p.id);
+      INSERT INTO product_variants (product_id, color_name, color_hex, image_url, stock_quantity, active)
+      SELECT p.id, 'Gold', '#D4AF37', NULL, p.stock_quantity, true FROM products p WHERE p.id = 50 AND p.name = 'Shimmering Gold Dust Ink' AND NOT EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id = p.id);
+    </sql>
+  </changeSet>
+</databaseChangeLog>

@@ -1,6 +1,6 @@
 package com.example.demo.controller;
 
-import com.example.demo.entity.Product;
+import com.example.demo.dto.ProductResponse;
 import com.example.demo.service.ProductService;
 import io.swagger.v3.oas.annotations.Operation;
 import lombok.RequiredArgsConstructor;
@@ -27,7 +27,7 @@ public class ProductController {
      */
     @GetMapping
     @Operation(summary = "List products", description = "Searches by product name, description, or category while preserving the legacy array response.")
-    public List<Product> getAllProducts(
+    public List<ProductResponse> getAllProducts(
             @RequestParam(required = false) String category,
             @RequestParam(required = false) String search) {
         return productService.findAll(category, search);
@@ -35,7 +35,7 @@ public class ProductController {
 
     @GetMapping("/search")
     @Operation(summary = "Search and paginate products")
-    public Page<Product> searchProducts(
+    public Page<ProductResponse> searchProducts(
             @RequestParam(required = false) String category,
             @RequestParam(required = false) String search,
             @RequestParam(defaultValue = "0") int page,
@@ -56,7 +56,7 @@ public class ProductController {
      */
     @GetMapping("/{id}")
     @Operation(summary = "Get a product by ID")
-    public ResponseEntity<Product> getProductById(@PathVariable Long id) {
+    public ResponseEntity<ProductResponse> getProductById(@PathVariable Long id) {
         return ResponseEntity.ok(productService.findById(id));
     }
 }

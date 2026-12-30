@@ -15,6 +15,9 @@ import java.time.LocalDateTime;
 public interface OrderRepository extends JpaRepository<Order, Long> {
     List<Order> findByUserId(Long userId);
 
+    @EntityGraph(attributePaths = "user")
+    List<Order> findAllWithUserByOrderByCreatedAtDesc();
+
     Optional<Order> findByUserIdAndCheckoutKey(Long userId, String checkoutKey);
 
     @EntityGraph(attributePaths = {"items", "items.product", "items.product.category"})

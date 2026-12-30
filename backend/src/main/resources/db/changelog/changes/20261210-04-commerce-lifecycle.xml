@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.29.xsd">
+  <changeSet id="20261210-08-commerce-lifecycle" author="stilo">
+    <addColumn tableName="orders">
+      <column name="payment_status" type="VARCHAR(20)" defaultValue="unpaid"><constraints nullable="false"/></column>
+      <column name="fulfillment_status" type="VARCHAR(20)" defaultValue="unfulfilled"><constraints nullable="false"/></column>
+      <column name="paid_at" type="DATETIME"/>
+    </addColumn>
+    <sql>UPDATE orders SET fulfillment_status = CASE WHEN LOWER(status) = 'shipped' THEN 'shipped' WHEN LOWER(status) = 'delivered' THEN 'delivered' WHEN LOWER(status) = 'cancelled' THEN 'cancelled' ELSE 'unfulfilled' END</sql>
+    <sql>UPDATE orders SET payment_status = 'legacy_paid' WHERE LOWER(status) = 'paid'</sql>
+    <createTable tableName="inventory_lots">
+      <column name="id" type="BIGINT" autoIncrement="true"><constraints primaryKey="true" nullable="false"/></column>
+      <column name="product_id" type="BIGINT"><constraints nullable="false"/></column>
+      <column name="variant_id" type="BIGINT"/>
+      <column name="received_at" type="DATETIME"><constraints nullable="false"/></column>
+      <column name="expires_at" type="DATETIME"/>
+      <column name="unit_cost" type="DECIMAL(10,2)"/>
+      <column name="received_quantity" type="INT"><constraints nullable="false"/></column>
+      <column name="remaining_quantity" type="INT"><constraints nullable="false"/></column>
+      <column name="reserved_quantity" type="INT" defaultValueNumeric="0"><constraints nullable="false"/></column>
+      <column name="source" type="VARCHAR(40)"/>
+    </createTable>
+    <createIndex tableName="inventory_lots" indexName="ix_inventory_lots_pick"><column name="product_id"/><column name="variant_id"/><column name="received_at"/></createIndex>
+    <createTable tableName="stock_reservations">
+      <column name="id" type="BIGINT" autoIncrement="true"><constraints primaryKey="true" nullable="false"/></column>
+      <column name="order_id" type="BIGINT"><constraints nullable="false"/></column>
+      <column name="order_item_id" type="BIGINT"><constraints nullable="false" unique="true" uniqueConstraintName="uk_reservation_order_item"/></column>
+      <column name="product_id" type="BIGINT"><constraints nullable="false"/></column>
+      <column name="variant_id" type="BIGINT"/>
+      <column name="quantity" type="INT"><constraints nullable="false"/></column>
+      <column name="status" type="VARCHAR(20)"><constraints nullable="false"/></column>
+      <column name="expires_at" type="DATETIME"><constraints nullable="false"/></column>
+      <column name="created_at" type="DATETIME"><constraints nullable="false"/></column>
+    </createTable>
+    <createIndex tableName="stock_reservations" indexName="ix_reservation_expiry"><column name="status"/><column name="expires_at"/></createIndex>
+    <createTable tableName="order_lot_allocations">
+      <column name="id" type="BIGINT" autoIncrement="true"><constraints primaryKey="true" nullable="false"/></column>
+      <column name="order_item_id" type="BIGINT"><constraints nullable="false"/></column>
+      <column name="lot_id" type="BIGINT"><constraints nullable="false"/></column>
+      <column name="quantity" type="INT"><constraints nullable="false"/></column>
+      <column name="status" type="VARCHAR(20)"><constraints nullable="false"/></column>
+    </createTable>
+    <createTable tableName="payment_transactions">
+      <column name="id" type="BIGINT" autoIncrement="true"><constraints primaryKey="true" nullable="false"/></column>
+      <column name="order_id" type="BIGINT"><constraints nullable="false"/></column>
+      <column name="provider" type="VARCHAR(30)"><constraints nullable="false"/></column>
+      <column name="reference" type="VARCHAR(120)"/>
+      <column name="event_key" type="VARCHAR(120)"><constraints nullable="false" unique="true" uniqueConstraintName="uk_payment_event_key"/></column>
+      <column name="kind" type="VARCHAR(20)"><constraints nullable="false"/></column>
+      <column name="amount" type="DECIMAL(10,2)"><constraints nullable="false"/></column>
+      <column name="created_at" type="DATETIME"><constraints nullable="false"/></column>
+    </createTable>
+    <createTable tableName="return_requests">
+      <column name="id" type="BIGINT" autoIncrement="true"><constraints primaryKey="true" nullable="false"/></column>
+      <column name="order_id" type="BIGINT"><constraints nullable="false"/></column>
+      <column name="user_id" type="BIGINT"><constraints nullable="false"/></column>
+      <column name="status" type="VARCHAR(24)"><constraints nullable="false"/></column>
+      <column name="reason" type="VARCHAR(500)"><constraints nullable="false"/></column>
+      <column name="quantity" type="INT"><constraints nullable="false"/></column>
+      <column name="order_item_id" type="BIGINT"><constraints nullable="false"/></column>
+      <column name="disposition" type="VARCHAR(20)"/>
+      <column name="created_at" type="DATETIME"><constraints nullable="false"/></column>
+      <column name="received_at" type="DATETIME"/>
+    </createTable>
+    <sql>INSERT INTO inventory_lots (product_id, variant_id, received_at, unit_cost, received_quantity, remaining_quantity, reserved_quantity, source)
+      SELECT p.id, NULL, COALESCE(p.created_at, NOW()), NULL, p.stock_quantity, p.stock_quantity, 0, 'OPENING'
+      FROM products p WHERE p.stock_quantity &gt; 0 AND NOT EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id = p.id)</sql>
+    <sql>INSERT INTO inventory_lots (product_id, variant_id, received_at, unit_cost, received_quantity, remaining_quantity, reserved_quantity, source)
+      SELECT v.product_id, v.id, COALESCE(p.created_at, NOW()), NULL, v.stock_quantity, v.stock_quantity, 0, 'OPENING'
+      FROM product_variants v JOIN products p ON p.id = v.product_id WHERE v.stock_quantity &gt; 0</sql>
+  </changeSet>
+</databaseChangeLog>

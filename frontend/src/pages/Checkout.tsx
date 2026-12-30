@@ -6,7 +6,6 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import { AlertCircle } from 'lucide-react';
-import { validatePayment, maskCardNumber } from '../utils/paymentValidation';
 import SafeProductImage from '../components/SafeProductImage';
 
 export default function Checkout() {
@@ -20,9 +19,6 @@ export default function Checkout() {
   const [address, setAddress] = useState('');
   const [city, setCity] = useState('');
   const [postalCode, setPostalCode] = useState('');
-  const [cardNumber, setCardNumber] = useState('');
-  const [expiryDate, setExpiryDate] = useState('');
-  const [cvv, setCvv] = useState('');
   const [error, setError] = useState('');
   const [couponCode, setCouponCode] = useState('');
   const [coupon, setCoupon] = useState<{ code: string; discount: number } | null>(null);
@@ -30,27 +26,38 @@ export default function Checkout() {
   const [pricingQuote, setPricingQuote] = useState<any>(null);
   const [isProcessing, setIsProcessing] = useState(false);
 
-  const [paymentMethod, setPaymentMethod] = useState<'card' | 'momo' | 'cod'>('card');
-  const [showMoMoModal, setShowMoMoModal] = useState(false);
-  const [moMoOrderData, setMoMoOrderData] = useState<any>(null);
-  const [momoCountdown, setMomoCountdown] = useState(899);
+  const [paymentMethod, setPaymentMethod] = useState<'cod' | 'sepay'>('cod');
+  const [quoteError, setQuoteError] = useState('');
+  const [sePayAvailable, setSePayAvailable] = useState(false);
   const checkoutTotal = Number(pricingQuote?.total ?? total);
 
   useEffect(() => {
+    authenticatedFetch('/api/payment/sepay/availability')
+      .then(response => response.ok ? response.json() : null)
+      .then(data => setSePayAvailable(Boolean(data?.available)))
+      .catch(() => setSePayAvailable(false));
+  }, []);
+
+  useEffect(() => {
     if (!cartItems.length) { setPricingQuote(null); return; }
+    let cancelled = false;
     const refreshQuote = async () => {
       try {
+        setQuoteError('');
+        setPricingQuote(null);
         const response = await authenticatedFetch('/api/orders/quote', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` },
-          body: JSON.stringify({ items: cartItems.map(item => ({ product_id: item.id, quantity: item.quantity })), coupon_code: coupon?.code || null })
+          body: JSON.stringify({ items: cartItems.map(item => ({ product_id: item.id, variant_id: item.variant_id ?? null, quantity: item.quantity })), coupon_code: coupon?.code || null, payment_method: paymentMethod })
         });
         const data = await response.json();
-        if (response.ok) setPricingQuote(data);
-      } catch { }
+        if (!response.ok) throw new Error(data.error || data.message || 'Unable to calculate the order total.');
+        if (!cancelled) setPricingQuote(data);
+      } catch (cause) { if (!cancelled) { setPricingQuote(null); setQuoteError(cause instanceof Error ? cause.message : 'Unable to calculate the order total.'); } }
     };
     refreshQuote();
-  }, [cartItems, coupon?.code]);
+    return () => { cancelled = true; };
+  }, [cartItems, coupon?.code, paymentMethod]);
 
   const applyCoupon = async () => {
     setCouponMessage('');
@@ -58,32 +65,16 @@ export default function Checkout() {
     try {
       const response = await authenticatedFetch('/api/orders/quote', {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` },
-        body: JSON.stringify({ items: cartItems.map(item => ({ product_id: item.id, quantity: item.quantity })), coupon_code: couponCode })
+        body: JSON.stringify({ items: cartItems.map(item => ({ product_id: item.id, variant_id: item.variant_id ?? null, quantity: item.quantity })), coupon_code: couponCode, payment_method: paymentMethod })
       });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error || 'Coupon could not be applied.');
+      if (!response.ok) throw new Error(data.error || data.message || 'Coupon could not be applied.');
       setCoupon({ code: couponCode.trim().toUpperCase(), discount: Number(data.couponDiscount) });
       setPricingQuote(data);
       setCouponMessage('Coupon applied.');
     } catch (err) {
       setCouponMessage(err instanceof Error ? err.message : 'Coupon could not be applied.');
     }
-  };
-
-  useEffect(() => {
-    let timer: any;
-    if (showMoMoModal && momoCountdown > 0) {
-      timer = setInterval(() => {
-        setMomoCountdown(prev => prev - 1);
-      }, 1000);
-    }
-    return () => clearInterval(timer);
-  }, [showMoMoModal, momoCountdown]);
-
-  const formatCountdown = (secs: number) => {
-    const m = Math.floor(secs / 60);
-    const s = secs % 60;
-    return `${m}:${s < 10 ? '0' : ''}${s}`;
   };
 
   const validateShippingInfo = () => {
@@ -95,67 +86,31 @@ export default function Checkout() {
     return true;
   };
 
-  const validatePaymentInfo = () => {
-    if (paymentMethod !== 'card') {
-      setError('');
-      return true;
-    }
-    if (!cardNumber.trim() || !expiryDate.trim() || !cvv.trim()) {
-      setError('Please fill in all payment information.');
-      return false;
-    }
-
-    const paymentError = validatePayment(expiryDate);
-    if (paymentError) {
-      setError(paymentError);
-      return false;
-    }
-
-    setError('');
-    return true;
-  };
-
   const handleCheckout = async () => {
     if (cartItems.length === 0) {
       setError("Your cart is empty.");
       return;
     }
 
-    if (!validateShippingInfo() || !validatePaymentInfo()) {
+    if (!validateShippingInfo()) {
       return;
     }
+    if (quoteError || !pricingQuote) { setError(quoteError || 'Unable to calculate the order total.'); return; }
     
     setIsProcessing(true);
     setError('');
 
-    if (paymentMethod === 'momo') {
-      try {
-        const res = await authenticatedFetch('/api/payment/momo/create-order', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ amount: checkoutTotal, cartItems })
-        });
-        const data = await res.json();
-        setMoMoOrderData(data);
-        setShowMoMoModal(true);
-      } catch (err) {
-        setError('Không thể kết nối cổng thanh toán MoMo.');
-      } finally {
-        setIsProcessing(false);
-      }
-      return;
-    }
-
-    await submitFinalOrder(paymentMethod === 'cod' ? 'COD' : 'Card');
+    await submitFinalOrder();
   };
 
-  const submitFinalOrder = async (method: string) => {
+  const submitFinalOrder = async () => {
     setIsProcessing(true);
     setError('');
     try {
       const token = localStorage.getItem('token');
       const items = cartItems.map(item => ({
         product_id: item.id,
+        variant_id: item.variant_id ?? null,
         quantity: item.quantity,
         unit_price: item.price
       }));
@@ -178,27 +133,27 @@ export default function Checkout() {
           total_amount: total,
           coupon_code: coupon?.code || null,
           shipping_address: shippingAddress,
-          payment_method: method === 'MoMo'
-            ? 'Ví MoMo (QR Code Payment)'
-            : method === 'COD'
-              ? 'Thanh toán khi nhận hàng (COD)'
-              : `Card - ${maskCardNumber(cardNumber)}`,
-          payment_expiry: method === 'Card' ? expiryDate.trim() : null,
+          payment_method: paymentMethod,
           items
         })
       });
 
       const data = await res.json();
       if (res.ok) {
+        if (paymentMethod === 'sepay') {
+          sessionStorage.removeItem(checkoutKeyStorage);
+          clearCart();
+          navigate(`/orders/${data.order_id}?payment=ready`);
+          return;
+        }
         sessionStorage.removeItem(checkoutKeyStorage);
         clearCart();
-        setShowMoMoModal(false);
         navigate('/profile');
       } else {
-        setError(data.error || 'Failed to place order.');
+        setError(data.error || data.message || 'Failed to place order.');
       }
     } catch (err) {
-      setError('Network error. Please try again.');
+      setError(err instanceof Error ? err.message : 'Network error. Please try again.');
     } finally {
       setIsProcessing(false);
     }
@@ -216,7 +171,6 @@ export default function Checkout() {
   return (
     <div className="mx-auto max-w-7xl px-4 pb-24 pt-28 sm:px-8">
       <div className="grid min-w-0 grid-cols-1 gap-8 lg:grid-cols-3 lg:gap-12">
-        {/* Main Checkout Flow */}
         <div className="lg:col-span-2">
           <div className="flex items-center gap-4 mb-12">
             <Link to="/cart" className="w-10 h-10 rounded-full border border-outline-variant/20 flex items-center justify-center hover:bg-white transition-all">
@@ -224,8 +178,6 @@ export default function Checkout() {
             </Link>
             <h1 className="text-4xl font-bold text-[#1A237E]">Checkout</h1>
           </div>
-
-          {/* Steps Indicator */}
           <div className="flex items-center gap-4 mb-12">
             <div className={`flex items-center gap-2 ${step >= 1 ? 'text-primary' : 'text-on-surface-variant'}`}>
               <span className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs ${step >= 1 ? 'bg-primary text-on-primary' : 'bg-surface-container-low'}`}>1</span>
@@ -287,109 +239,29 @@ export default function Checkout() {
               className="space-y-8"
             >
               <div className="space-y-4">
-                {/* Option 1: Credit or Debit Card */}
-                <div 
-                  onClick={() => setPaymentMethod('card')}
-                  className={`p-6 rounded-3xl border-2 flex items-center justify-between cursor-pointer transition-all ${paymentMethod === 'card' ? 'bg-white border-primary shadow-lg shadow-primary/10' : 'bg-surface border-outline-variant/20 hover:bg-white'}`}
-                >
-                  <div className="flex items-center gap-4">
-                    <CreditCard className={`w-6 h-6 ${paymentMethod === 'card' ? 'text-primary' : 'text-on-surface-variant'}`} />
-                    <div>
-                      <p className="font-bold text-on-surface">Credit or Debit Card</p>
-                      <p className="text-xs text-on-surface-variant">Secure encrypted payment</p>
-                    </div>
-                  </div>
-                  <div className={`w-6 h-6 rounded-full border-2 flex items-center justify-center ${paymentMethod === 'card' ? 'border-primary' : 'border-outline-variant/40'}`}>
-                    {paymentMethod === 'card' && <div className="w-3 h-3 rounded-full bg-primary" />}
-                  </div>
-                </div>
+                <button type="button" onClick={() => setPaymentMethod('sepay')} disabled={!sePayAvailable} aria-pressed={paymentMethod === 'sepay'} className={`w-full p-6 rounded-3xl border-2 flex items-center gap-4 text-left disabled:cursor-not-allowed disabled:opacity-50 ${paymentMethod === 'sepay' ? 'bg-white border-primary' : 'bg-surface border-outline-variant/20'}`}>
+                  <CreditCard className="w-6 h-6 text-primary" /><span><span className="block font-bold">SePay sandbox</span><span className="block text-xs text-on-surface-variant">{sePayAvailable ? 'Bank transfer · converted to VND at the current rate' : 'Unavailable until sandbox merchant credentials are configured'}</span></span>
+                </button>
 
-                {/* Option 2: MoMo QR E-Wallet Payment */}
-                <div 
-                  onClick={() => setPaymentMethod('momo')}
-                  className={`p-6 rounded-3xl border-2 flex items-center justify-between cursor-pointer transition-all ${paymentMethod === 'momo' ? 'bg-[#AE2070]/5 border-[#AE2070] shadow-lg shadow-[#AE2070]/10' : 'bg-surface border-outline-variant/20 hover:bg-white'}`}
-                >
-                  <div className="flex items-center gap-4">
-                    <div className="w-11 h-11 rounded-2xl bg-[#AE2070] flex items-center justify-center font-black text-white tracking-tighter shadow-md shadow-[#AE2070]/30 text-base shrink-0">
-                      MoMo
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <p className="font-bold text-on-surface">Thanh toán qua Ví MoMo</p>
-                        <span className="px-2.5 py-0.5 bg-[#AE2070]/10 text-[#AE2070] rounded-full text-[11px] font-bold uppercase tracking-wider">
-                          QR Code • Nhanh & Bảo Mật
-                        </span>
-                      </div>
-                      <p className="text-xs text-on-surface-variant mt-0.5">Quét mã QR bằng ứng dụng MoMo trên điện thoại</p>
-                    </div>
-                  </div>
-                  <div className={`w-6 h-6 rounded-full border-2 flex items-center justify-center shrink-0 ${paymentMethod === 'momo' ? 'border-[#AE2070]' : 'border-outline-variant/40'}`}>
-                    {paymentMethod === 'momo' && <div className="w-3 h-3 rounded-full bg-[#AE2070]" />}
-                  </div>
-                </div>
-
-                <div
+                <button type="button"
                   onClick={() => setPaymentMethod('cod')}
-                  className={`p-6 rounded-3xl border-2 flex items-center justify-between cursor-pointer transition-all ${paymentMethod === 'cod' ? 'bg-secondary/5 border-secondary shadow-lg shadow-secondary/10' : 'bg-surface border-outline-variant/20 hover:bg-white'}`}
+                  aria-pressed={paymentMethod === 'cod'}
+                  className={`w-full p-6 rounded-3xl border-2 flex items-center justify-between cursor-pointer text-left transition-all ${paymentMethod === 'cod' ? 'bg-secondary/5 border-secondary shadow-lg shadow-secondary/10' : 'bg-surface border-outline-variant/20 hover:bg-white'}`}
                 >
                   <div className="flex items-center gap-4">
                     <div className="w-11 h-11 rounded-2xl bg-secondary flex items-center justify-center text-white shadow-md shadow-secondary/30 shrink-0">
                       <Truck className="w-6 h-6" />
                     </div>
                     <div>
-                      <p className="font-bold text-on-surface">Thanh toán khi nhận hàng (COD)</p>
-                      <p className="text-xs text-on-surface-variant mt-0.5">Thanh toán bằng tiền mặt khi đơn hàng được giao</p>
+                      <p className="font-bold text-on-surface">Cash on delivery (COD)</p>
+                      <p className="text-xs text-on-surface-variant mt-0.5">Pay when your order arrives</p>
                     </div>
                   </div>
                   <div className={`w-6 h-6 rounded-full border-2 flex items-center justify-center shrink-0 ${paymentMethod === 'cod' ? 'border-secondary' : 'border-outline-variant/40'}`}>
                     {paymentMethod === 'cod' && <div className="w-3 h-3 rounded-full bg-secondary" />}
                   </div>
-                </div>
-
-                {/* PayPal (Disabled) */}
-                <div className="p-6 bg-surface-container-low rounded-3xl border border-outline-variant/10 flex items-center justify-between opacity-60 cursor-not-allowed">
-                  <div className="flex items-center gap-4">
-                    <img src="https://www.paypalobjects.com/webstatic/mktg/logo/pp_cc_mark_37x23.jpg" alt="PayPal" className="h-5" />
-                    <div>
-                      <p className="font-bold text-on-surface">PayPal</p>
-                      <p className="text-xs text-on-surface-variant">Coming soon to the Atelier</p>
-                    </div>
-                  </div>
-                </div>
+                </button>
               </div>
-
-              {/* Card Inputs */}
-              {paymentMethod === 'card' && (
-                <div className="space-y-6 animate-fade-in">
-                  <div className="space-y-2">
-                    <label className="text-xs font-bold uppercase tracking-widest text-primary">Card Number</label>
-                    <input type="text" value={cardNumber} onChange={e => setCardNumber(e.target.value)} placeholder="•••• •••• •••• ••••" className="w-full px-6 py-4 rounded-2xl bg-white border border-outline-variant/10 focus:ring-2 focus:ring-primary/20 transition-all" />
-                  </div>
-                  <div className="grid grid-cols-2 gap-6">
-                    <div className="space-y-2">
-                      <label className="text-xs font-bold uppercase tracking-widest text-primary">Expiry Date</label>
-                      <input type="text" value={expiryDate} onChange={e => setExpiryDate(e.target.value)} maxLength={5} placeholder="MM/YY" className="w-full px-6 py-4 rounded-2xl bg-white border border-outline-variant/10 focus:ring-2 focus:ring-primary/20 transition-all" />
-                    </div>
-                    <div className="space-y-2">
-                      <label className="text-xs font-bold uppercase tracking-widest text-primary">CVV</label>
-                      <input type="text" value={cvv} onChange={e => setCvv(e.target.value)} maxLength={4} placeholder="•••" className="w-full px-6 py-4 rounded-2xl bg-white border border-outline-variant/10 focus:ring-2 focus:ring-primary/20 transition-all" />
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* MoMo Helper Notice */}
-              {paymentMethod === 'momo' && (
-                <div className="p-6 bg-[#AE2070]/5 border border-[#AE2070]/20 rounded-3xl animate-fade-in space-y-3">
-                  <div className="flex items-center gap-2 font-bold text-sm text-[#AE2070]">
-                    <span className="w-2.5 h-2.5 rounded-full bg-[#AE2070] animate-pulse" />
-                    Quy trình thanh toán MoMo API v2
-                  </div>
-                  <p className="text-xs text-on-surface-variant leading-relaxed">
-                    Sau khi nhấn <strong>Review Order</strong> và xác nhận đơn hàng ở bước tiếp theo, cổng thanh toán <strong>MoMo Payment Gateway</strong> sẽ hiển thị Mã QR chính thức. Bạn chỉ cần mở App MoMo để quét mã hoàn tất đơn hàng trong tích tắc.
-                  </p>
-                </div>
-              )}
 
               {error && (
                 <div className="p-4 bg-red-50 text-red-600 rounded-2xl flex items-center gap-3 text-sm font-bold">
@@ -405,7 +277,7 @@ export default function Checkout() {
                   Back
                 </button>
                 <button 
-                  onClick={() => { if (validatePaymentInfo()) setStep(3); }}
+                  onClick={() => setStep(3)}
                   className="flex-1 py-5 bg-primary text-on-primary rounded-full font-bold flex items-center justify-center gap-3 hover:bg-primary-dim transition-all hover:scale-[1.02]"
                 >
                   Review Order <ChevronRight className="w-5 h-5" />
@@ -433,19 +305,17 @@ export default function Checkout() {
                 <div className="flex justify-between items-start">
                   <div>
                     <h3 className="font-bold text-lg text-[#1A237E] mb-2">Payment Method</h3>
-                    {paymentMethod === 'momo' ? (
+                    {paymentMethod === 'sepay' ? (
                       <div className="flex items-center gap-2 text-[#AE2070] font-bold text-sm">
-                        <span className="px-2.5 py-1 bg-[#AE2070] text-white rounded-lg text-xs font-black tracking-tight shadow-sm">MoMo</span>
-                        <span>Ví MoMo (QR Code Payment) • Thanh toán nhanh</span>
+                        <span className="px-2.5 py-1 bg-[#AE2070] text-white rounded-lg text-xs font-black tracking-tight shadow-sm">SePay</span>
+                        <span>SePay sandbox · bank transfer</span>
                       </div>
                     ) : paymentMethod === 'cod' ? (
                       <div className="flex items-center gap-2 text-secondary font-bold text-sm">
                         <Truck className="w-4 h-4" />
-                        <span>Thanh toán khi nhận hàng (COD)</span>
+                        <span>Cash on delivery (COD)</span>
                       </div>
-                    ) : (
-                      <p className="text-on-surface-variant text-sm">{maskCardNumber(cardNumber)} • Expires {expiryDate}</p>
-                    )}
+                    ) : null}
                   </div>
                   <button onClick={() => setStep(2)} className="text-xs font-bold text-primary uppercase tracking-widest hover:underline">Edit</button>
                 </div>
@@ -459,16 +329,14 @@ export default function Checkout() {
               
               <button 
                 onClick={handleCheckout}
-                disabled={isProcessing}
+                disabled={isProcessing || Boolean(quoteError) || !pricingQuote}
                 className="w-full py-6 bg-primary text-on-primary rounded-full font-bold text-xl flex items-center justify-center gap-3 hover:bg-primary-dim transition-all hover:scale-[1.02] shadow-2xl shadow-primary/20 disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                {isProcessing ? 'Processing...' : 'Complete Purchase'} <CheckCircle2 className="w-6 h-6" />
+                {isProcessing ? 'Processing...' : paymentMethod === 'sepay' ? 'Continue to SePay' : 'Place order'} <CheckCircle2 className="w-6 h-6" />
               </button>
             </motion.div>
           )}
         </div>
-
-        {/* Order Summary Sidebar */}
         <div className="space-y-8">
           <div className="bg-white rounded-[2.5rem] p-10 border border-outline-variant/10 shadow-xl shadow-primary/5">
             <h2 className="text-2xl font-bold text-[#1A237E] mb-8">Order Summary</h2>
@@ -477,13 +345,13 @@ export default function Checkout() {
               {cartItems.length === 0 ? "Your cart is empty." : (
                 <div className="space-y-6 text-left">
                   {cartItems.map(item => (
-                    <div key={item.id} className="flex gap-4">
+                    <div key={`${item.id}:${item.variant_id ?? 'base'}`} className="flex gap-4">
                         <div className="h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-surface">
                           <SafeProductImage src={item.image_url} alt={item.name} className="h-full w-full object-cover" />
                       </div>
                       <div className="flex-1">
                         <p className="font-bold text-sm text-on-surface">{item.name}</p>
-                        <p className="text-xs text-on-surface-variant">Qty: {item.quantity} • {item.color}</p>
+                        <p className="text-xs text-on-surface-variant">Qty: {item.quantity}{item.color ? ` • ${item.color}` : ''}</p>
                         <p className="text-sm font-bold text-primary mt-1">${(item.price * item.quantity).toFixed(2)}</p>
                       </div>
                     </div>
@@ -513,6 +381,8 @@ export default function Checkout() {
                 <span className="text-lg font-bold">Total</span>
                 <span className="text-2xl font-headline font-bold text-primary">${checkoutTotal.toFixed(2)}</span>
               </div>
+              {paymentMethod === 'sepay' && pricingQuote?.amountVnd != null && <div className="rounded-2xl bg-primary/5 p-4 text-sm text-on-surface"><p className="font-bold">Estimated SePay amount: {Number(pricingQuote.amountVnd).toLocaleString('vi-VN')} VND</p><p className="mt-1 text-xs text-on-surface-variant">1 USD ≈ {Number(pricingQuote.exchangeRate).toLocaleString('vi-VN')} VND · Updated {new Date(pricingQuote.exchangeRateAt).toLocaleString('en-US')}. The final amount is fixed when your order is placed.</p></div>}
+              {quoteError && <p role="alert" className="text-sm font-semibold text-red-700">{quoteError}</p>}
             </div>
           </div>
 
@@ -529,99 +399,6 @@ export default function Checkout() {
         </div>
       </div>
 
-      {/* MoMo QR Payment Gateway Modal */}
-      {showMoMoModal && moMoOrderData && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-md p-4 animate-fade-in overflow-y-auto">
-          <div className="bg-white rounded-[2.5rem] max-w-2xl w-full overflow-hidden shadow-2xl border border-outline-variant/20 my-auto">
-            {/* MoMo Header Band */}
-            <div className="bg-[#AE2070] text-white p-6 md:p-8 flex items-center justify-between">
-              <div className="flex items-center gap-4">
-                <div className="w-12 h-12 rounded-2xl bg-white text-[#AE2070] font-black text-lg flex items-center justify-center shadow-lg tracking-tighter">
-                  MoMo
-                </div>
-                <div>
-                  <h3 className="font-bold text-xl tracking-tight">Cổng Thanh Toán MoMo v2</h3>
-                  <p className="text-xs text-white/80">Quét mã QR Code bằng ứng dụng MoMo</p>
-                </div>
-              </div>
-              <div className="text-right hidden sm:block">
-                <span className="px-3 py-1 bg-white/20 rounded-full text-xs font-bold tracking-wider uppercase">
-                  Mã đơn: #{moMoOrderData.orderId}
-                </span>
-              </div>
-            </div>
-
-            {/* Modal Body */}
-            <div className="p-6 md:p-8 grid grid-cols-1 md:grid-cols-2 gap-8 items-center">
-              {/* Left Column: Order Info */}
-              <div className="space-y-6">
-                <div className="space-y-4">
-                  <div className="pb-4 border-b border-outline-variant/10">
-                    <p className="text-xs text-on-surface-variant uppercase tracking-wider font-bold mb-1">Nhà Cung Cấp</p>
-                    <p className="font-bold text-lg text-[#1A237E]">The Atelier Vietnam</p>
-                  </div>
-                  <div className="pb-4 border-b border-outline-variant/10">
-                    <p className="text-xs text-on-surface-variant uppercase tracking-wider font-bold mb-1">Tổng Tiền Thanh Toán</p>
-                    <p className="text-3xl font-black text-[#AE2070]">
-                      {Number(moMoOrderData.amount).toLocaleString('vi-VN')} <span className="text-lg">VND</span>
-                    </p>
-                    <p className="text-xs text-on-surface-variant mt-0.5">({total.toFixed(2)} USD)</p>
-                  </div>
-                  <div>
-                    <p className="text-xs text-on-surface-variant uppercase tracking-wider font-bold mb-1">Nội Dung Thanh Toán</p>
-                    <p className="text-sm font-medium text-on-surface bg-surface-container-low p-3 rounded-xl border border-outline-variant/10 break-all">
-                      {moMoOrderData.orderInfo}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between p-3.5 bg-red-50 text-red-700 rounded-xl text-xs font-bold border border-red-100">
-                  <span>⏳ Thời gian còn lại:</span>
-                  <span className="font-mono text-sm">{formatCountdown(momoCountdown)}</span>
-                </div>
-              </div>
-
-              {/* Right Column: QR Scanner */}
-              <div className="flex flex-col items-center justify-center p-6 bg-surface-container-low rounded-3xl border-2 border-dashed border-[#AE2070]/30 space-y-4 text-center">
-                <div className="bg-white p-3.5 rounded-2xl shadow-xl border border-[#AE2070]/20 relative group">
-                  <img 
-                    src={moMoOrderData.qrCodeUrl} 
-                    alt="MoMo QR Code" 
-                    className="w-48 h-48 object-contain mx-auto"
-                  />
-                  <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity bg-black/60 rounded-2xl text-white text-xs font-bold p-2">
-                    Quét bằng App MoMo
-                  </div>
-                </div>
-                <div className="space-y-1">
-                  <p className="text-xs font-bold text-on-surface">Sử dụng App MoMo để quét mã</p>
-                  <p className="text-[11px] text-on-surface-variant">Hỗ trợ thanh toán nhanh chóng & bảo mật 100%</p>
-                </div>
-              </div>
-            </div>
-
-            {/* Modal Actions / Sandbox Simulation */}
-            <div className="p-6 md:p-8 bg-surface border-t border-outline-variant/10 flex flex-col sm:flex-row gap-4 justify-end items-center">
-              <button
-                type="button"
-                onClick={() => setShowMoMoModal(false)}
-                disabled={isProcessing}
-                className="w-full sm:w-auto px-6 py-4 rounded-full font-bold text-on-surface-variant hover:bg-white border border-outline-variant/20 transition-all text-sm"
-              >
-                Hủy / Đổi Phương Thức
-              </button>
-              <button
-                type="button"
-                onClick={() => submitFinalOrder('MoMo')}
-                disabled={isProcessing}
-                className="w-full sm:w-auto px-8 py-4 bg-[#AE2070] text-white rounded-full font-bold hover:bg-[#961860] transition-all flex items-center justify-center gap-2 shadow-lg shadow-[#AE2070]/25 text-sm hover:scale-[1.02]"
-              >
-                {isProcessing ? 'Đang Xử Lý...' : 'Đã Quét Mã & Xác Nhận Thanh Toán'} <CheckCircle2 className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

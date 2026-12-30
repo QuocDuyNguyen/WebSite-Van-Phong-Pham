@@ -18,7 +18,7 @@ export default function Cart() {
           {cartItems.map((item) => (
             <motion.div 
               layout
-              key={item.id}
+              key={`${item.id}:${item.variant_id ?? 'base'}`}
               className="flex flex-col gap-5 rounded-3xl border border-outline-variant/10 bg-white p-4 sm:flex-row sm:gap-8 sm:p-6"
             >
               <div className="h-28 w-28 shrink-0 overflow-hidden rounded-2xl bg-surface sm:h-32 sm:w-32">
@@ -28,20 +28,21 @@ export default function Cart() {
                 <div className="flex justify-between">
                   <div>
                     <h3 className="text-xl font-bold text-on-surface mb-1">{item.name}</h3>
+                    {item.color && <p className="text-sm text-on-surface-variant">Color: {item.color}</p>}
                   </div>
                   <p className="text-xl font-headline font-semibold">${item.price.toFixed(2)}</p>
                 </div>
                 <div className="flex justify-between items-center">
                   <div className="flex items-center border border-outline-variant rounded-full px-3 py-1">
-                    <button onClick={() => updateQuantity(item.id, Math.max(1, item.quantity - 1))} className="p-1 hover:text-primary"><Minus className="w-4 h-4" /></button>
+                    <button onClick={() => updateQuantity(item.id, Math.max(1, item.quantity - 1), item.variant_id)} className="p-1 hover:text-primary"><Minus className="w-4 h-4" /></button>
                     <span className="w-10 text-center font-bold text-sm">{item.quantity}</span>
                     <button
-                      onClick={() => updateQuantity(item.id, item.quantity + 1)}
-                      disabled={item.stock_quantity !== undefined && cartItems.filter(cartItem => cartItem.id === item.id).reduce((sum, cartItem) => sum + cartItem.quantity, 0) >= item.stock_quantity}
+                      onClick={() => updateQuantity(item.id, item.quantity + 1, item.variant_id)}
+                      disabled={item.stock_quantity !== undefined && item.quantity >= item.stock_quantity}
                       className="p-1 hover:text-primary disabled:opacity-40 disabled:cursor-not-allowed"
                     ><Plus className="w-4 h-4" /></button>
                   </div>
-                  <button onClick={() => removeFromCart(item.id)} className="text-on-surface-variant hover:text-tertiary transition-colors flex items-center gap-2 text-sm font-bold">
+                  <button onClick={() => removeFromCart(item.id, item.variant_id)} className="text-on-surface-variant hover:text-tertiary transition-colors flex items-center gap-2 text-sm font-bold">
                     <Trash2 className="w-4 h-4" /> Remove
                   </button>
                 </div>

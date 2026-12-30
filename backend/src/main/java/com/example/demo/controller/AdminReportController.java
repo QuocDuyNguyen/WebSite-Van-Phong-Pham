@@ -2,6 +2,7 @@ package com.example.demo.controller;
 
 import com.example.demo.repository.OrderItemRepository;
 import com.example.demo.repository.OrderRepository;
+import com.example.demo.repository.PaymentTransactionRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -19,6 +20,7 @@ import java.util.TreeMap;
 public class AdminReportController {
     private final OrderRepository orderRepository;
     private final OrderItemRepository orderItemRepository;
+    private final PaymentTransactionRepository paymentTransactions;
 
     @GetMapping
     public Map<String, Object> summary(
@@ -33,16 +35,30 @@ public class AdminReportController {
             return item;
         }).toList();
         Map<LocalDate, java.math.BigDecimal> dailyRevenue = new TreeMap<>();
-        for (var order : orderRepository.findSuccessfulBetween(fromDate, toDate))
-            dailyRevenue.merge(order.getCreatedAt().toLocalDate(), order.getTotalAmount(), java.math.BigDecimal::add);
+        Map<LocalDate, java.util.Set<Long>> dailyPaidOrders = new TreeMap<>();
+        java.util.Set<Long> paidOrders = new java.util.HashSet<>();
+        java.math.BigDecimal revenue = java.math.BigDecimal.ZERO;
+        for (var transaction : paymentTransactions.findByCreatedAtGreaterThanEqualAndCreatedAtLessThanOrderByCreatedAtAsc(fromDate, toDate)) {
+            if (!"CAPTURE".equals(transaction.getKind()) && !"REFUND".equals(transaction.getKind())) continue;
+            java.math.BigDecimal delta = "REFUND".equals(transaction.getKind()) ? transaction.getAmount().negate() : transaction.getAmount();
+            revenue = revenue.add(delta);
+            dailyRevenue.merge(transaction.getCreatedAt().toLocalDate(), delta, java.math.BigDecimal::add);
+            if ("CAPTURE".equals(transaction.getKind())) {
+                paidOrders.add(transaction.getOrderId());
+                dailyPaidOrders.computeIfAbsent(transaction.getCreatedAt().toLocalDate(), ignored -> new java.util.HashSet<>()).add(transaction.getOrderId());
+            }
+        }
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("from", from); result.put("to", to);
-        result.put("revenue", orderRepository.sumSuccessfulBetween(fromDate, toDate));
-        result.put("successful_orders", orderRepository.countSuccessfulBetween(fromDate, toDate));
-        result.put("average_order_value", orderRepository.averageSuccessfulBetween(fromDate, toDate));
+        result.put("revenue", revenue);
+        result.put("successful_orders", paidOrders.size());
+        result.put("average_order_value", paidOrders.isEmpty() ? java.math.BigDecimal.ZERO : revenue.divide(java.math.BigDecimal.valueOf(paidOrders.size()), 2, java.math.RoundingMode.HALF_UP));
         result.put("best_sellers", bestSellers);
         result.put("daily_revenue", dailyRevenue);
-        result.put("revenue_statuses", java.util.List.of("paid", "shipped", "delivered"));
+        Map<LocalDate, Integer> dailyOrderCounts = new TreeMap<>();
+        dailyPaidOrders.forEach((date, ids) -> dailyOrderCounts.put(date, ids.size()));
+        result.put("daily_paid_orders", dailyOrderCounts);
+        result.put("revenue_basis", "captured payments minus recorded refunds");
         return result;
     }
 }

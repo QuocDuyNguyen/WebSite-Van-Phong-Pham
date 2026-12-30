@@ -1,16 +1,19 @@
 package com.example.demo.controller;
 
 import com.example.demo.entity.Product;
+import com.example.demo.dto.ProductResponse;
 import com.example.demo.entity.User;
 import com.example.demo.entity.WishlistItem;
 import com.example.demo.repository.ProductRepository;
 import com.example.demo.repository.UserRepository;
 import com.example.demo.repository.WishlistItemRepository;
+import com.example.demo.service.ProductService;
 import com.example.demo.security.UserDetailsImpl;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.stream.Collectors;
@@ -33,16 +36,20 @@ public class WishlistController {
     @Autowired
     private ProductRepository productRepository;
 
+    @Autowired
+    private ProductService productService;
+
     /**
      * Lấy toàn bộ sản phẩm trong danh sách yêu thích của người dùng hiện tại.
      * @param authentication Thông tin xác thực của người dùng
      * @return Danh sách các sản phẩm (Product) được yêu thích
      */
     @GetMapping
-    public ResponseEntity<List<Product>> getUserWishlist(Authentication authentication) {
+    @Transactional(readOnly = true)
+    public ResponseEntity<List<ProductResponse>> getUserWishlist(Authentication authentication) {
         UserDetailsImpl userDetails = (UserDetailsImpl) authentication.getPrincipal();
         List<WishlistItem> items = wishlistRepository.findByUserId(userDetails.getId());
-        List<Product> products = items.stream().map(WishlistItem::getProduct).collect(Collectors.toList());
+        List<ProductResponse> products = items.stream().map(WishlistItem::getProduct).map(productService::toResponse).collect(Collectors.toList());
         return ResponseEntity.ok(products);
     }
 

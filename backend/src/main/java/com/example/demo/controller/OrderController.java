@@ -6,14 +6,20 @@ import com.example.demo.entity.Coupon;
 import com.example.demo.entity.OrderItem;
 import com.example.demo.entity.OrderStatusHistory;
 import com.example.demo.entity.Product;
+import com.example.demo.entity.ProductVariant;
 import com.example.demo.entity.User;
 import com.example.demo.repository.OrderRepository;
 import com.example.demo.repository.CouponRepository;
 import com.example.demo.controller.CouponController;
 import com.example.demo.repository.OrderStatusHistoryRepository;
 import com.example.demo.repository.ProductRepository;
+import com.example.demo.repository.ProductVariantRepository;
 import com.example.demo.repository.UserRepository;
 import com.example.demo.service.InventoryMovementService;
+import com.example.demo.service.InventoryLotService;
+import com.example.demo.service.ExchangeRateService;
+import com.example.demo.service.SePayService;
+import com.example.demo.exception.ExchangeRateUnavailableException;
 import com.example.demo.service.CheckoutPricingService;
 import com.example.demo.security.UserDetailsImpl;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,12 +27,14 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+import jakarta.validation.Valid;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.YearMonth;
 import java.time.LocalDateTime;
+import java.time.Duration;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.List;
@@ -65,7 +73,16 @@ public class OrderController {
     ProductRepository productRepository;
 
     @Autowired
+    ProductVariantRepository productVariantRepository;
+
+    @Autowired
     InventoryMovementService inventoryMovementService;
+
+    @Autowired
+    InventoryLotService inventoryLotService;
+
+    @Autowired ExchangeRateService exchangeRateService;
+    @Autowired SePayService sePayService;
 
     @PostMapping("/quote")
     public ResponseEntity<?> quoteOrder(@RequestBody OrderRequest request, Authentication authentication) {
@@ -74,9 +91,52 @@ public class OrderController {
         }
         try {
             if (request == null || request.getItems() == null) return ResponseEntity.badRequest().body(Map.of("error", "Cart is empty or invalid."));
+            Map<Long, Integer> productQuantities = new TreeMap<>();
+            Map<Long, Integer> variantQuantities = new TreeMap<>();
+            for (OrderRequest.OrderItemRequest item : request.getItems()) {
+                if (item.getProductId() == null || item.getQuantity() == null || item.getQuantity() <= 0) {
+                    throw new IllegalArgumentException("Cart contains an invalid product or quantity.");
+                }
+                Product product = productRepository.findById(item.getProductId()).orElseThrow(() -> new IllegalArgumentException("Product not found."));
+                productQuantities.merge(product.getId(), item.getQuantity(), Integer::sum);
+                Long variantId = resolveVariantId(product, item);
+                if (variantId == null && !product.getVariants().isEmpty()) throw new IllegalArgumentException("Select a color for " + product.getName());
+                if (variantId != null) {
+                    ProductVariant variant = productVariantRepository.findById(variantId).orElseThrow(() -> new IllegalArgumentException("Selected color is unavailable."));
+                    if (!variant.isActive() || !variant.getProduct().getId().equals(product.getId())) throw new IllegalArgumentException("Selected color is unavailable.");
+                    variantQuantities.merge(variantId, item.getQuantity(), Integer::sum);
+                }
+            }
+            for (var entry : productQuantities.entrySet()) {
+                Product product = productRepository.findById(entry.getKey()).orElseThrow();
+                if (product.getStockQuantity() < entry.getValue()) throw new IllegalArgumentException("Not enough stock for product: " + product.getName());
+            }
+            for (var entry : variantQuantities.entrySet()) {
+                ProductVariant variant = productVariantRepository.findById(entry.getKey()).orElseThrow();
+                if (variant.getStockQuantity() < entry.getValue()) throw new IllegalArgumentException("Selected color is out of stock.");
+            }
             List<Long> productIds = request.getItems().stream().map(OrderRequest.OrderItemRequest::getProductId).toList();
             List<Integer> quantities = request.getItems().stream().map(OrderRequest.OrderItemRequest::getQuantity).toList();
-            return ResponseEntity.ok(checkoutPricingService.quote(productIds, quantities, request.getCouponCode()));
+            var pricing = checkoutPricingService.quote(productIds, quantities, request.getCouponCode());
+            if (!"sepay".equalsIgnoreCase(request.getPaymentMethod())) return ResponseEntity.ok(pricing);
+            if (!sePayService.isConfigured()) return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of("error", "SePay sandbox is not configured. Please choose COD."));
+            try {
+                var rate = exchangeRateService.currentUsdToVnd();
+                Map<String, Object> result = new LinkedHashMap<>();
+                result.put("subtotal", pricing.subtotal());
+                result.put("couponDiscount", pricing.couponDiscount());
+                result.put("promotionDiscount", pricing.promotionDiscount());
+                result.put("totalDiscount", pricing.totalDiscount());
+                result.put("shipping", pricing.shipping());
+                result.put("total", pricing.total());
+                result.put("appliedPromotions", pricing.appliedPromotions());
+                result.put("exchangeRate", rate.rate());
+                result.put("exchangeRateAt", rate.updatedAt());
+                result.put("amountVnd", pricing.total().multiply(rate.rate()).setScale(0, RoundingMode.HALF_UP));
+                return ResponseEntity.ok(result);
+            } catch (IllegalStateException exception) {
+                return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of("error", exception.getMessage()));
+            }
         } catch (IllegalArgumentException exception) {
             return ResponseEntity.badRequest().body(Map.of("error", exception.getMessage()));
         }
@@ -104,7 +164,7 @@ public class OrderController {
     @PostMapping
     @Transactional
     public ResponseEntity<?> createOrder(
-            @RequestBody OrderRequest orderRequest,
+            @Valid @RequestBody OrderRequest orderRequest,
             @RequestHeader(value = "Idempotency-Key", required = false) String checkoutKey,
             Authentication authentication) {
         if (isStaff(authentication)) {
@@ -120,6 +180,14 @@ public class OrderController {
 
         if (orderRequest.getShippingAddress() == null || orderRequest.getShippingAddress().isBlank()) {
             return ResponseEntity.badRequest().body(Map.of("error", "Shipping address is required"));
+        }
+
+        if (orderRequest.getPaymentMethod() == null || !java.util.Set.of("cod", "sepay").contains(orderRequest.getPaymentMethod().toLowerCase())) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Choose a valid payment method."));
+        }
+
+        if ("sepay".equalsIgnoreCase(orderRequest.getPaymentMethod()) && !sePayService.isConfigured()) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of("error", "SePay sandbox is not configured. Please choose COD."));
         }
 
         boolean isCardPayment = orderRequest.getPaymentMethod() != null
@@ -152,6 +220,8 @@ public class OrderController {
         order.setPaymentMethod(orderRequest.getPaymentMethod());
         order.setPaymentExpiry(orderRequest.getPaymentExpiry());
         order.setStatus("pending");
+        order.setPaymentStatus("unpaid");
+        order.setFulfillmentStatus("unfulfilled");
 
         Map<Long, Integer> requestedQuantities = new TreeMap<>();
 
@@ -176,12 +246,41 @@ public class OrderController {
             products.put(request.getKey(), product);
         }
 
+        Map<Long, Integer> requestedVariantQuantities = new TreeMap<>();
+        for (OrderRequest.OrderItemRequest itemReq : orderRequest.getItems()) {
+            Product product = products.get(itemReq.getProductId());
+            Long variantId = resolveVariantId(product, itemReq);
+            if (variantId == null && !product.getVariants().isEmpty()) {
+                return ResponseEntity.badRequest().body(Map.of("error", "Select a color for " + product.getName()));
+            }
+            if (variantId != null) {
+                requestedVariantQuantities.merge(variantId, itemReq.getQuantity(), Integer::sum);
+            }
+        }
+        Map<Long, ProductVariant> variants = new LinkedHashMap<>();
+        for (Map.Entry<Long, Integer> entry : requestedVariantQuantities.entrySet()) {
+            ProductVariant variant = productVariantRepository.findByIdForUpdate(entry.getKey()).orElse(null);
+            if (variant == null || !variant.isActive() || variant.getStockQuantity() < entry.getValue()
+                    || !products.containsKey(variant.getProduct().getId())) {
+                return ResponseEntity.badRequest().body(Map.of("error", "Selected color is unavailable or out of stock."));
+            }
+            variants.put(entry.getKey(), variant);
+        }
+
         for (OrderRequest.OrderItemRequest itemReq : orderRequest.getItems()) {
             Product product = products.get(itemReq.getProductId());
 
             OrderItem item = new OrderItem();
             item.setOrder(order);
             item.setProduct(product);
+            Long variantId = resolveVariantId(product, itemReq);
+            if (variantId != null) {
+                ProductVariant variant = variants.get(variantId);
+                if (!variant.getProduct().getId().equals(product.getId())) {
+                    return ResponseEntity.badRequest().body(Map.of("error", "Color does not belong to the selected product."));
+                }
+                item.setVariant(variant);
+            }
             item.setQuantity(itemReq.getQuantity());
             item.setUnitPrice(product.getPrice());
             order.getItems().add(item);
@@ -200,12 +299,29 @@ public class OrderController {
             int stockAfter = stockBefore - quantity;
             product.setStockQuantity(stockAfter);
         });
+        requestedVariantQuantities.forEach((variantId, quantity) -> {
+            ProductVariant variant = variants.get(variantId);
+            variant.setStockQuantity(variant.getStockQuantity() - quantity);
+        });
 
         BigDecimal totalAmount = quote.total();
         order.setCouponCode(orderRequest.getCouponCode());
         order.setDiscountAmount(quote.totalDiscount());
         order.setTotalAmount(totalAmount);
-        orderRepository.save(order);
+        if ("sepay".equalsIgnoreCase(order.getPaymentMethod())) {
+            ExchangeRateService.Quote rate;
+            try {
+                rate = exchangeRateService.currentUsdToVnd();
+            } catch (IllegalStateException exception) {
+                throw new ExchangeRateUnavailableException("Current USD/VND exchange rate is unavailable. No order was placed.", exception);
+            }
+            order.setExchangeRate(rate.rate());
+            order.setExchangeRateAt(java.time.LocalDateTime.ofInstant(rate.updatedAt(), java.time.ZoneOffset.UTC));
+            order.setAmountVnd(totalAmount.multiply(rate.rate()).setScale(0, RoundingMode.HALF_UP));
+            if (order.getAmountVnd().signum() <= 0) throw new IllegalArgumentException("Invalid converted amount.");
+        }
+        orderRepository.saveAndFlush(order);
+        inventoryLotService.reserve(order, "cod".equalsIgnoreCase(order.getPaymentMethod()) ? Duration.ofHours(24) : Duration.ofMinutes(15));
         OrderStatusHistory initialHistory = new OrderStatusHistory();
         initialHistory.setOrderId(order.getId());
         initialHistory.setStatus("pending");
@@ -225,6 +341,14 @@ public class OrderController {
             "status", order.getStatus(),
             "duplicate", false
         ));
+    }
+
+    private Long resolveVariantId(Product product, OrderRequest.OrderItemRequest itemReq) {
+        if (itemReq.getVariantId() != null) return itemReq.getVariantId();
+        if (product.getVariants().size() == 1 && product.getVariants().get(0).isActive()) {
+            return product.getVariants().get(0).getId();
+        }
+        return null;
     }
 
     private boolean isStaff(Authentication authentication) {
@@ -271,10 +395,15 @@ public class OrderController {
             itemData.put("id", item.getId());
             itemData.put("quantity", item.getQuantity());
             itemData.put("unit_price", item.getUnitPrice());
+            if (item.getVariant() != null) {
+                itemData.put("variant_id", item.getVariant().getId());
+                itemData.put("color_name", item.getVariant().getColorName());
+            }
             Map<String, Object> productData = new LinkedHashMap<>();
             productData.put("id", product.getId());
             productData.put("name", product.getName());
-            productData.put("image_url", product.getImageUrl());
+            productData.put("image_url", item.getVariant() != null && item.getVariant().getImageUrl() != null && !item.getVariant().getImageUrl().isBlank()
+                    ? item.getVariant().getImageUrl() : product.getImageUrl());
             productData.put("category_name", product.getCategoryName());
             itemData.put("product", productData);
             items.add(itemData);
@@ -283,6 +412,11 @@ public class OrderController {
         Map<String, Object> detail = new LinkedHashMap<>();
         detail.put("id", order.getId());
         detail.put("status", order.getStatus());
+        detail.put("payment_status", order.getPaymentStatus());
+        detail.put("fulfillment_status", order.getFulfillmentStatus());
+        detail.put("paid_at", order.getPaidAt());
+        detail.put("amount_vnd", order.getAmountVnd());
+        detail.put("exchange_rate", order.getExchangeRate());
         detail.put("total_amount", order.getTotalAmount());
         detail.put("shipping_address", order.getShippingAddress());
         detail.put("payment_method", order.getPaymentMethod());

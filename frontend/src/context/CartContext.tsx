@@ -9,14 +9,15 @@ export interface CartItem {
   category_name?: string;
   quantity: number;
   color?: string;
+  variant_id?: number;
   stock_quantity?: number;
 }
 
 interface CartContextType {
   cartItems: CartItem[];
   addToCart: (item: CartItem) => boolean;
-  removeFromCart: (id: number) => void;
-  updateQuantity: (id: number, quantity: number) => boolean;
+  removeFromCart: (id: number, variantId?: number) => void;
+  updateQuantity: (id: number, quantity: number, variantId?: number) => boolean;
   clearCart: () => void;
   subtotal: number;
   shipping: number;
@@ -27,7 +28,7 @@ const CartContext = createContext<CartContextType | undefined>(undefined);
 
 function normalizeCartItems(items: CartItem[]) {
   return items.reduce<CartItem[]>((result, item) => {
-    const existing = result.find(current => current.id === item.id);
+    const existing = result.find(current => current.id === item.id && current.variant_id === item.variant_id);
     if (!existing) {
       result.push(item);
       return result;
@@ -87,37 +88,35 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   const addToCart = (item: CartItem): boolean => {
     if (!user) {
-      alert('Vui lòng đăng nhập tài khoản trước khi thêm vào giỏ hàng!');
-      window.location.href = '/login';
       return false;
     }
     if (user.role === 'admin' || user.role === 'manager') return false;
     const currentItems = cartItemsRef.current;
-    const reservedQuantity = currentItems.filter(i => i.id === item.id).reduce((sum, i) => sum + i.quantity, 0);
+    const reservedQuantity = currentItems.filter(i => i.id === item.id && i.variant_id === item.variant_id).reduce((sum, i) => sum + i.quantity, 0);
     if (item.stock_quantity !== undefined && reservedQuantity + item.quantity > item.stock_quantity) {
       return false;
     }
 
-    const existing = currentItems.find(i => i.id === item.id);
+    const existing = currentItems.find(i => i.id === item.id && i.variant_id === item.variant_id);
     const nextItems = existing
-      ? currentItems.map(i => i.id === item.id ? { ...i, quantity: i.quantity + item.quantity, stock_quantity: item.stock_quantity } : i)
+      ? currentItems.map(i => i.id === item.id && i.variant_id === item.variant_id ? { ...i, quantity: i.quantity + item.quantity, stock_quantity: item.stock_quantity } : i)
       : [...currentItems, item];
     cartItemsRef.current = nextItems;
     setCartState({ userId: user!.id, items: nextItems });
     return true;
   };
 
-  const removeFromCart = (id: number) => {
-    const nextItems = cartItemsRef.current.filter(i => i.id !== id);
+  const removeFromCart = (id: number, variantId?: number) => {
+    const nextItems = cartItemsRef.current.filter(i => i.id !== id || i.variant_id !== variantId);
     cartItemsRef.current = nextItems;
     if (user) setCartState({ userId: user.id, items: nextItems });
   };
 
-  const updateQuantity = (id: number, quantity: number): boolean => {
-    const target = cartItemsRef.current.find(i => i.id === id);
+  const updateQuantity = (id: number, quantity: number, variantId?: number): boolean => {
+    const target = cartItemsRef.current.find(i => i.id === id && i.variant_id === variantId);
     if (!target) return false;
     if (target.stock_quantity !== undefined && quantity > target.stock_quantity) return false;
-    const nextItems = cartItemsRef.current.map(i => i.id === id ? { ...i, quantity: Math.max(1, quantity) } : i);
+    const nextItems = cartItemsRef.current.map(i => i.id === id && i.variant_id === variantId ? { ...i, quantity: Math.max(1, quantity) } : i);
     cartItemsRef.current = nextItems;
     if (user) setCartState({ userId: user.id, items: nextItems });
     return true;

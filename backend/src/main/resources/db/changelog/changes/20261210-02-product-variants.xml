@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.29.xsd">
+  <changeSet id="20261210-05-create-product-variants" author="stilo">
+    <preConditions onFail="MARK_RAN"><not><tableExists tableName="product_variants"/></not></preConditions>
+    <createTable tableName="product_variants">
+      <column name="id" type="BIGINT" autoIncrement="true"><constraints primaryKey="true" nullable="false"/></column>
+      <column name="product_id" type="BIGINT"><constraints nullable="false"/></column>
+      <column name="color_name" type="VARCHAR(80)"><constraints nullable="false"/></column>
+      <column name="color_hex" type="VARCHAR(7)"/>
+      <column name="image_url" type="VARCHAR(500)"/>
+      <column name="stock_quantity" type="INT" defaultValueNumeric="0"><constraints nullable="false"/></column>
+      <column name="active" type="BOOLEAN" defaultValueBoolean="true"><constraints nullable="false"/></column>
+    </createTable>
+    <addUniqueConstraint tableName="product_variants" columnNames="product_id,color_name" constraintName="uk_product_variant_color"/>
+    <addForeignKeyConstraint baseTableName="product_variants" baseColumnNames="product_id" referencedTableName="products" referencedColumnNames="id" constraintName="fk_variant_product"/>
+  </changeSet>
+  <changeSet id="20261210-06-add-order-item-variant" author="stilo">
+    <preConditions onFail="MARK_RAN">
+      <and><tableExists tableName="order_items"/><not><columnExists tableName="order_items" columnName="variant_id"/></not></and>
+    </preConditions>
+    <addColumn tableName="order_items"><column name="variant_id" type="BIGINT"/></addColumn>
+    <addForeignKeyConstraint baseTableName="order_items" baseColumnNames="variant_id" referencedTableName="product_variants" referencedColumnNames="id" constraintName="fk_order_item_variant"/>
+  </changeSet>
+</databaseChangeLog>

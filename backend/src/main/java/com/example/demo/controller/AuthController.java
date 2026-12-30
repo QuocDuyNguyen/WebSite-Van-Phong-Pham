@@ -5,6 +5,8 @@ import com.example.demo.entity.User;
 import com.example.demo.repository.UserRepository;
 import com.example.demo.security.UserDetailsImpl;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import lombok.Data;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -59,6 +61,8 @@ public class AuthController {
 
     @Data
     public static class ProfileUpdateRequest {
+        @NotBlank
+        @Size(max = 120)
         private String fullName;
     }
 }

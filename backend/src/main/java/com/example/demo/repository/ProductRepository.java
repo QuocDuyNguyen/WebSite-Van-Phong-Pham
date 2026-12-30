@@ -15,6 +15,7 @@ import org.springframework.data.domain.Pageable;
 public interface ProductRepository extends JpaRepository<Product, Long> {
     Long countByCategoryId(Long categoryId);
 
+    @EntityGraph(attributePaths = "category")
     List<Product> findByStockQuantityLessThanEqualOrderByStockQuantityAsc(Integer threshold);
 
     @Query("SELECT p FROM Product p LEFT JOIN FETCH p.category c WHERE " +

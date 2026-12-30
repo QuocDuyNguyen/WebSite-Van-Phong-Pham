@@ -5,9 +5,11 @@ import { Search, Filter, Star, ArrowRight, Heart, LoaderCircle } from 'lucide-re
 import { Link, useSearchParams } from 'react-router-dom';
 import SafeProductImage from '../components/SafeProductImage';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 
 export default function Shop() {
   const { user } = useAuth();
+  const { notify } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
   const categoryParam = searchParams.get('category') || 'All';
   const searchParam = searchParams.get('search') || '';
@@ -131,18 +133,19 @@ export default function Shop() {
 
   const toggleWishlist = async (productId: number) => {
     if (!user) {
-      alert('Please login to use wishlist');
+      notify('Please sign in to use your wishlist.', 'info');
       return;
     }
 
     const alreadySaved = wishlistIds.includes(productId);
-    const res = await authenticatedFetch(`/api/wishlists/${productId}`, {
-      method: alreadySaved ? 'DELETE' : 'POST',
-    });
-
-    if (res.ok) {
+    try {
+      const res = await authenticatedFetch(`/api/wishlists/${productId}`, { method: alreadySaved ? 'DELETE' : 'POST' });
+      if (!res.ok) throw new Error('Could not update your wishlist. Please try again.');
       setWishlistIds(prev => alreadySaved ? prev.filter(id => id !== productId) : [...prev, productId]);
       window.dispatchEvent(new Event('wishlist-updated'));
+      notify(alreadySaved ? 'Removed from your wishlist.' : 'Added to your wishlist.', 'success', alreadySaved ? undefined : { label: 'View wishlist', to: '/wishlists' });
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Could not connect to the server.', 'error');
     }
   };
 
@@ -153,9 +156,12 @@ export default function Shop() {
       {/* Header */}
       <div className="flex flex-col md:flex-row justify-between items-end mb-16 gap-8">
         <div>
-          <h1 className="text-6xl font-bold text-[#1A237E] mb-4">The Shop</h1>
+          {activeCategory !== 'All' && <p className="mb-2 text-xs font-bold uppercase tracking-[0.2em] text-[#B56B4F]">Selected collection</p>}
+          <h1 className="text-6xl font-bold text-[#1A237E] mb-4">{activeCategory === 'All' ? 'The Shop' : activeCategory}</h1>
           <p className="text-on-surface-variant text-lg max-w-md">
-            Browse our full collection of archival-grade tools and studio essentials.
+            {activeCategory === 'All'
+              ? 'Browse our full collection of archival-grade tools and studio essentials.'
+              : `Explore the ${activeCategory} collection.`}
           </p>
         </div>
         <div className="flex items-center gap-4 w-full md:w-auto">

@@ -31,6 +31,22 @@ public class Order {
     @Column(nullable = false)
     private String status = "pending";
 
+    @Column(name = "payment_status", nullable = false, length = 20)
+    private String paymentStatus = "unpaid";
+
+    @Column(name = "fulfillment_status", nullable = false, length = 20)
+    private String fulfillmentStatus = "unfulfilled";
+
+    @Column(name = "paid_at")
+    private LocalDateTime paidAt;
+
+    @Column(name = "exchange_rate", precision = 18, scale = 6)
+    private BigDecimal exchangeRate;
+    @Column(name = "exchange_rate_at")
+    private LocalDateTime exchangeRateAt;
+    @Column(name = "amount_vnd", precision = 18, scale = 0)
+    private BigDecimal amountVnd;
+
     @Column(name = "total_amount", nullable = false, precision = 10, scale = 2)
     private BigDecimal totalAmount;
 

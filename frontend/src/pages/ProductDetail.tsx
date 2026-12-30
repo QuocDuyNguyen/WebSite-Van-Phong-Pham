@@ -4,6 +4,7 @@ import { useParams, Link, useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { Star, ShoppingBag, Heart, ShieldCheck, Truck, RotateCcw, ChevronRight } from 'lucide-react';
 import { useCart } from '../context/CartContext';
+import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
 import SafeProductImage from '../components/SafeProductImage';
 
@@ -14,10 +15,12 @@ export default function ProductDetail() {
   const [product, setProduct] = useState<any>(null);
   const [activeImage, setActiveImage] = useState<string>('');
   const [quantity, setQuantity] = useState(1);
+  const [selectedVariantId, setSelectedVariantId] = useState<number | null>(null);
   const [isInWishlist, setIsInWishlist] = useState(false);
   const [relatedProducts, setRelatedProducts] = useState<any[]>([]);
   const [productReviews, setProductReviews] = useState<any[]>([]);
   const { addToCart, cartItems } = useCart();
+  const { notify } = useToast();
   const isStaff = user?.role === 'admin' || user?.role === 'manager';
 
   useEffect(() => {
@@ -25,6 +28,7 @@ export default function ProductDetail() {
     setProduct(null);
     setActiveImage('');
     setQuantity(1);
+    setSelectedVariantId(null);
     setIsInWishlist(false);
     setRelatedProducts([]);
     setProductReviews([]);
@@ -42,8 +46,10 @@ export default function ProductDetail() {
       })
       .then(data => {
         setProduct(data);
+        const firstAvailable = (data.variants || []).find((variant: any) => variant.active && Number(variant.stock_quantity) > 0);
+        setSelectedVariantId(firstAvailable?.id ?? data.variants?.[0]?.id ?? null);
         if (data?.image_url) {
-          setActiveImage(data.image_url);
+          setActiveImage(firstAvailable?.image_url || data.image_url);
         }
         const category = data.category_name || data.category?.name;
         if (category) {
@@ -73,7 +79,7 @@ export default function ProductDetail() {
 
   const toggleWishlist = async () => {
     if (!user) {
-      alert('Vui lòng đăng nhập để sử dụng danh sách yêu thích');
+      notify('Please sign in to use your wishlist.', 'info');
       navigate('/login');
       return;
     }
@@ -86,16 +92,19 @@ export default function ProductDetail() {
       if (res.ok) {
         setIsInWishlist(!isInWishlist);
         window.dispatchEvent(new Event('wishlist-updated'));
-      }
+        notify(isInWishlist ? 'Removed from your wishlist.' : 'Added to your wishlist.', 'success', isInWishlist ? undefined : { label: 'View wishlist', to: '/wishlists' });
+      } else notify('Could not update your wishlist. Please try again.', 'error');
     } catch (error) {
-      console.error(error);
+      notify(error instanceof Error ? error.message : 'Could not connect to the server.', 'error');
     }
   };
 
   if (!product) return <div className="pt-32 pb-24 text-center text-lg font-bold text-on-surface-variant">Loading product details...</div>;
 
-  const stock = product.stock_quantity !== undefined ? Number(product.stock_quantity) : 0;
-  const reservedInCart = cartItems.filter(item => item.id === product.id).reduce((sum, item) => sum + item.quantity, 0);
+  const variants: any[] = product.variants || [];
+  const selectedVariant = variants.find(variant => variant.id === selectedVariantId);
+  const stock = selectedVariant ? (selectedVariant.active ? Number(selectedVariant.stock_quantity) : 0) : variants.length ? 0 : Number(product.stock_quantity ?? 0);
+  const reservedInCart = cartItems.filter(item => item.id === product.id && (item.variant_id ?? null) === selectedVariantId).reduce((sum, item) => sum + item.quantity, 0);
   const availableStock = Math.max(0, stock - reservedInCart);
   const ratingVal = Number(product.rating || 0);
   const categoryTitle = product.category_name || product.category?.name || 'Collection';
@@ -152,6 +161,7 @@ export default function ProductDetail() {
             {product.description || 'Không có mô tả chi tiết cho sản phẩm này.'}
           </p>
 
+          {variants.length > 0 && <fieldset className="mb-8"><legend className="mb-3 text-sm font-bold uppercase tracking-widest">Color</legend><div className="flex flex-wrap gap-2">{variants.map(variant => <button key={variant.id} type="button" onClick={() => { setSelectedVariantId(variant.id); setActiveImage(variant.image_url || product.image_url); setQuantity(1); }} aria-pressed={selectedVariantId === variant.id} className={`inline-flex items-center gap-2 rounded-full border px-4 py-2 text-sm font-semibold ${selectedVariantId === variant.id ? 'border-primary bg-primary/10 text-primary' : 'border-outline-variant/40 bg-white text-on-surface'}`}><span className="h-4 w-4 rounded-full border border-black/10" style={{ backgroundColor: variant.color_hex || '#ddd' }} />{variant.color_name}{(!variant.active || Number(variant.stock_quantity) <= 0) && ' · Out of stock'}</button>)}</div></fieldset>}
           {!isStaff && <div className="mb-12">
             <div>
               <p className="text-sm font-bold uppercase tracking-widest mb-4">Quantity</p>
@@ -198,7 +208,7 @@ export default function ProductDetail() {
               type="button"
               onClick={() => {
                 if (!user) {
-                  alert('Vui lòng đăng nhập tài khoản trước khi thêm sản phẩm vào giỏ hàng!');
+                  notify('Please sign in before adding items to your bag.', 'info');
                   navigate('/login');
                   return;
                 }
@@ -206,16 +216,18 @@ export default function ProductDetail() {
                   id: product.id,
                   name: product.name,
                   price: parseFloat(product.price),
-                  image_url: product.image_url,
+                  image_url: selectedVariant?.image_url || product.image_url,
                   category_name: categoryTitle,
+                  variant_id: selectedVariant?.id,
+                  color: selectedVariant?.color_name,
                   quantity: quantity,
                   stock_quantity: stock
                 });
                 if (added) {
                   setQuantity(1);
-                  alert('Đã thêm sản phẩm vào giỏ hàng thành công!');
+                  notify(`${product.name} was added to your bag.`, 'success', { label: 'View bag', to: '/cart' });
                 } else {
-                  alert('Số lượng sản phẩm trong giỏ đã đạt giới hạn tồn kho.');
+                  notify('Your bag already has the available stock for this item.', 'error');
                 }
               }}
               disabled={availableStock <= 0}

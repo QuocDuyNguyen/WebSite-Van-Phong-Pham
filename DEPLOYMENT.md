@@ -100,3 +100,13 @@ Admin uploads accept JPEG/PNG images up to 5 MB. Docker Compose stores them in `
 2. In that tab's developer console, run `await window.Clerk.session.getToken()` and copy the returned token.
 3. Open Swagger UI and choose **Authorize**.
 4. Paste the token as a Bearer token. The API validates its Clerk issuer and signature.
+
+# SePay sandbox
+
+Configure `SEPAY_MERCHANT_ID`, `SEPAY_SECRET_KEY` and `SEPAY_ENVIRONMENT=sandbox` in the local `.env` file. Never commit real credentials. Register and enable the sandbox payment gateway in the SePay dashboard first.
+
+Configure its IPN URL to point to `https://<public-backend>/api/payment/sepay/ipn` with the `SECRET_KEY` authentication type. SePay cannot send IPN notifications directly to `localhost`; use a publicly reachable HTTPS endpoint or a suitable test tunnel. A browser redirect alone never marks the order as paid.
+
+Each SePay order stores the USD/VND rate, rate timestamp and rounded VND amount at order creation. If the rate service cannot provide a recent rate, checkout fails rather than substituting a guessed rate. Payment notices must match the saved VND amount, currency, invoice and transaction status. When payment arrives after cancellation, it is recorded as `refund_pending` for manual reconciliation; it does not recreate the reservation or automatically return money.
+
+The existing `stilo_db.sql` and any other database data must be backed up before applying new Liquibase migrations to a database containing orders.

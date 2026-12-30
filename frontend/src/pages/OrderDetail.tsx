@@ -1,6 +1,6 @@
 import { authenticatedFetch } from '../services/authenticatedFetch';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, CalendarDays, Check, CheckCircle2, Circle, CreditCard, ExternalLink, Info, LoaderCircle, MapPin, Package, Star, Truck } from 'lucide-react';
 import SafeProductImage from '../components/SafeProductImage';
 import { isUsableTrackingUrl } from '../utils/trackingUrl';
@@ -9,6 +9,7 @@ type OrderItem = {
   id: number;
   quantity: number;
   unit_price: number | string;
+  color_name?: string;
   product: { id: number; name: string; image_url?: string; category_name?: string };
 };
 
@@ -32,6 +33,7 @@ const formatDate = (value?: string, withTime = false) => {
 
 export default function OrderDetail() {
   const { id } = useParams();
+  const [searchParams] = useSearchParams();
   const [order, setOrder] = useState<any>(null);
   const [reviews, setReviews] = useState<OrderReview[]>([]);
   const [loading, setLoading] = useState(true);
@@ -39,6 +41,7 @@ export default function OrderDetail() {
   const [actionError, setActionError] = useState('');
   const [receiptLoading, setReceiptLoading] = useState(false);
   const [reviewSubmitting, setReviewSubmitting] = useState<number | null>(null);
+  const [paymentOpening, setPaymentOpening] = useState(false);
   const [reviewDrafts, setReviewDrafts] = useState<Record<number, { rating: number; comment: string }>>({});
 
   const loadOrder = useCallback(async (signal?: AbortSignal) => {
@@ -86,6 +89,20 @@ export default function OrderDetail() {
     } finally {
       setReceiptLoading(false);
     }
+  };
+
+  const resumePayment = async () => {
+    setPaymentOpening(true);
+    setActionError('');
+    try {
+      const response = await authenticatedFetch(`/api/payment/sepay/orders/${id}/checkout`, { method: 'POST' });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.message || payload.error || 'Unable to open payment.');
+      if (payload.action !== 'https://pay-sandbox.sepay.vn/v1/checkout/init') throw new Error('Invalid checkout destination.');
+      const form = document.createElement('form'); form.method = 'POST'; form.action = payload.action;
+      for (const [name, value] of Object.entries(payload.fields)) { const input = document.createElement('input'); input.type = 'hidden'; input.name = name; input.value = String(value); form.appendChild(input); }
+      document.body.appendChild(form); form.submit();
+    } catch (cause) { setActionError(cause instanceof Error ? cause.message : 'Unable to open payment.'); setPaymentOpening(false); }
   };
 
   const submitReview = async (productId: number) => {
@@ -183,6 +200,10 @@ export default function OrderDetail() {
             </section>
           )}
           {received && <div role="status" className="flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-5 py-4 text-sm font-semibold text-emerald-900"><CheckCircle2 className="h-5 w-5 shrink-0" />Receipt confirmed on {formatDate(order.customer_received_at)}. You can review products from this order.</div>}
+          {order.payment_method === 'sepay' && status === 'pending' && searchParams.get('payment') === 'ready' && <div role="status" className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-primary/20 bg-primary/5 px-5 py-5"><div><p className="font-bold text-[#1a1c54]">Order reserved · payment pending</p><p className="mt-1 text-sm text-on-surface-variant">Pay {Number(order.amount_vnd).toLocaleString('vi-VN')} VND through SePay sandbox before the reservation expires.</p></div><button type="button" onClick={resumePayment} disabled={paymentOpening} className="rounded-full bg-primary px-5 py-3 text-sm font-bold text-white disabled:opacity-50">{paymentOpening ? 'Opening SePay…' : 'Pay with SePay'}</button></div>}
+          {order.payment_method === 'sepay' && searchParams.get('payment') === 'success' && order.payment_status !== 'paid' && <div role="status" className="rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-900">SePay returned you to Stilo. Payment is still awaiting confirmation from SePay; refresh this page to check its status.</div>}
+          {order.payment_method === 'sepay' && searchParams.get('payment') === 'cancel' && <div role="status" className="rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-900">Payment was not completed. Your reserved order can be paid before the hold expires.</div>}
+          {order.payment_method === 'sepay' && searchParams.get('payment') === 'error' && <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 px-5 py-4 text-sm text-red-900">SePay could not complete the payment. You can retry while the reservation is active.</div>}
           {status === 'cancelled' && <div className="rounded-2xl border border-red-200 bg-red-50 px-5 py-4 text-sm font-semibold text-red-800">This order was cancelled. Reviews are not available for cancelled orders.</div>}
           {actionError && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">{actionError}</p>}
 
@@ -230,7 +251,7 @@ export default function OrderDetail() {
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div className="min-w-0"><h3 className="font-serif text-xl font-bold text-[#1a1c54]">{item.product.name}</h3><p className="mt-1 text-sm text-on-surface-variant">{item.product.category_name || 'Stilo collection'} · Qty {item.quantity}</p></div>
+                        <div className="min-w-0"><h3 className="font-serif text-xl font-bold text-[#1a1c54]">{item.product.name}</h3><p className="mt-1 text-sm text-on-surface-variant">{item.product.category_name || 'Stilo collection'}{item.color_name ? ` · ${item.color_name}` : ''} · Qty {item.quantity}</p></div>
                         <p className="shrink-0 font-bold text-[#1a1c54]">${(Number(item.unit_price) * Number(item.quantity)).toFixed(2)}</p>
                       </div>
 
@@ -282,6 +303,7 @@ export default function OrderDetail() {
               <div className="flex gap-3"><MapPin className="mt-0.5 h-5 w-5 shrink-0 text-primary" /><div className="min-w-0"><p className="font-bold text-on-surface">Shipping address</p><p className="mt-1 whitespace-pre-wrap break-words leading-relaxed text-on-surface-variant">{order.shipping_address || 'No address provided'}</p></div></div>
               <div className="flex gap-3"><CalendarDays className="mt-0.5 h-5 w-5 shrink-0 text-primary" /><div><p className="font-bold text-on-surface">{received ? 'Received on' : status === 'delivered' ? 'Delivered' : 'Order date'}</p><p className="mt-1 text-on-surface-variant">{formatDate(received ? order.customer_received_at : order.created_at)}</p></div></div>
               <div className="flex gap-3"><CreditCard className="mt-0.5 h-5 w-5 shrink-0 text-primary" /><div className="min-w-0"><p className="font-bold text-on-surface">Payment method</p><p className="mt-1 break-words text-on-surface-variant">{order.payment_method || 'Not provided'}</p></div></div>
+              {order.payment_method === 'sepay' && <div><p className="font-semibold">Payment: {order.payment_status}</p>{order.amount_vnd != null && <p className="mt-1">Amount: {Number(order.amount_vnd).toLocaleString('vi-VN')} VND</p>}{order.exchange_rate != null && <p className="mt-1 text-xs text-on-surface-variant">Locked rate: 1 USD = {Number(order.exchange_rate).toLocaleString('vi-VN')} VND</p>}{status === 'pending' && searchParams.get('payment') !== 'ready' && <button type="button" onClick={resumePayment} disabled={paymentOpening} className="mt-3 rounded-xl bg-primary px-4 py-2 font-bold text-white disabled:opacity-50">{paymentOpening ? 'Opening SePay…' : 'Continue payment'}</button>}</div>}
               {order.tracking_carrier && <div className="flex gap-3"><Truck className="mt-0.5 h-5 w-5 shrink-0 text-primary" /><div className="min-w-0"><p className="font-bold text-on-surface">Carrier</p><p className="mt-1 break-words text-on-surface-variant">{order.tracking_carrier}</p>{order.tracking_number && <p className="mt-1 break-all text-on-surface-variant">{order.tracking_number}</p>}</div></div>}
             </div>
           </section>

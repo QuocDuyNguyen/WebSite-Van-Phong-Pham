@@ -5,6 +5,7 @@ import com.example.demo.entity.Order;
 import com.example.demo.entity.Coupon;
 import com.example.demo.entity.OrderItem;
 import com.example.demo.entity.Product;
+import com.example.demo.dto.ProductResponse;
 import com.example.demo.entity.InventoryMovement;
 import com.example.demo.entity.OrderStatusHistory;
 import com.example.demo.repository.CategoryRepository;
@@ -14,9 +15,13 @@ import com.example.demo.repository.OrderStatusHistoryRepository;
 import com.example.demo.repository.OrderItemRepository;
 import com.example.demo.repository.OrderRepository;
 import com.example.demo.repository.ProductRepository;
+import com.example.demo.repository.ProductVariantRepository;
 import com.example.demo.repository.WishlistItemRepository;
 import com.example.demo.security.UserDetailsImpl;
 import com.example.demo.service.InventoryMovementService;
+import com.example.demo.service.OrderLifecycleService;
+import com.example.demo.service.InventoryLotService;
+import com.example.demo.service.ProductService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -24,6 +29,12 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.security.core.Authentication;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.PositiveOrZero;
+import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
 import java.net.URI;
@@ -59,6 +70,9 @@ public class AdminController {
     private ProductRepository productRepository;
 
     @Autowired
+    private ProductVariantRepository productVariantRepository;
+
+    @Autowired
     private CategoryRepository categoryRepository;
 
     @Autowired
@@ -75,6 +89,15 @@ public class AdminController {
 
     @Autowired
     private InventoryMovementService inventoryMovementService;
+
+    @Autowired
+    private OrderLifecycleService orderLifecycleService;
+
+    @Autowired
+    private InventoryLotService inventoryLotService;
+
+    @Autowired
+    private ProductService productService;
 
     private static final int LOW_STOCK_THRESHOLD = 5;
 
@@ -125,6 +148,8 @@ public class AdminController {
         private BigDecimal totalAmount;
         private LocalDateTime createdAt;
         private String status;
+        private String paymentStatus;
+        private String fulfillmentStatus;
     }
 
     @Data
@@ -136,6 +161,7 @@ public class AdminController {
         private String productName;
         private String imageUrl;
         private String categoryName;
+        private String colorName;
         private Integer quantity;
         private BigDecimal unitPrice;
     }
@@ -150,6 +176,8 @@ public class AdminController {
         private BigDecimal totalAmount;
         private LocalDateTime createdAt;
         private String status;
+        private String paymentStatus;
+        private String fulfillmentStatus;
         private String shippingAddress;
         private String paymentMethod;
         private String trackingCarrier;
@@ -159,8 +187,8 @@ public class AdminController {
     }
 
     @GetMapping("/inventory/low-stock")
-    public ResponseEntity<List<Product>> getLowStockProducts() {
-        return ResponseEntity.ok(productRepository.findByStockQuantityLessThanEqualOrderByStockQuantityAsc(LOW_STOCK_THRESHOLD));
+    public ResponseEntity<List<ProductResponse>> getLowStockProducts() {
+        return ResponseEntity.ok(productService.findLowStock(LOW_STOCK_THRESHOLD));
     }
 
     @GetMapping("/inventory/movements")
@@ -175,14 +203,16 @@ public class AdminController {
      */
     @GetMapping("/orders")
     public ResponseEntity<List<AdminOrderDto>> getAllOrders() {
-        List<AdminOrderDto> orders = orderRepository.findAll().stream()
+        List<AdminOrderDto> orders = orderRepository.findAllWithUserByOrderByCreatedAtDesc().stream()
             .map(o -> new AdminOrderDto(
                 o.getId(),
                 o.getUser().getFullName(),
                 o.getUser().getEmail(),
                 o.getTotalAmount(),
                 o.getCreatedAt(),
-                o.getStatus()
+                o.getStatus(),
+                o.getPaymentStatus(),
+                o.getFulfillmentStatus()
             )).collect(Collectors.toList());
         return ResponseEntity.ok(orders);
     }
@@ -202,6 +232,8 @@ public class AdminController {
                     order.getTotalAmount(),
                     order.getCreatedAt(),
                     order.getStatus(),
+                    order.getPaymentStatus(),
+                    order.getFulfillmentStatus(),
                     order.getShippingAddress(),
                     order.getPaymentMethod(),
                     order.getTrackingCarrier(),
@@ -275,8 +307,10 @@ public class AdminController {
             item.getId(),
             product != null ? product.getId() : null,
             product != null ? product.getName() : "Deleted product",
-            product != null ? product.getImageUrl() : null,
+            item.getVariant() != null && item.getVariant().getImageUrl() != null && !item.getVariant().getImageUrl().isBlank()
+                ? item.getVariant().getImageUrl() : product != null ? product.getImageUrl() : null,
             product != null ? product.getCategoryName() : "Unavailable",
+            item.getVariant() != null ? item.getVariant().getColorName() : null,
             item.getQuantity(),
             item.getUnitPrice()
         );
@@ -324,24 +358,22 @@ public class AdminController {
         }
 
         if (!wasCancelled && isCancelling) {
-            Map<Long, Integer> quantitiesToRestore = new TreeMap<>();
-            for (OrderItem item : order.getItems()) {
-                if (item.getProduct() != null) {
-                    quantitiesToRestore.merge(item.getProduct().getId(), item.getQuantity(), Integer::sum);
-                }
-            }
+            orderLifecycleService.cancel(order, false, actorId(authentication));
+            return ResponseEntity.ok().build();
+        }
 
-            for (Map.Entry<Long, Integer> entry : quantitiesToRestore.entrySet()) {
-                Product product = productRepository.findByIdForUpdate(entry.getKey()).orElse(null);
-                if (product != null) {
-                    int currentStock = product.getStockQuantity() == null ? 0 : product.getStockQuantity();
-                    int updatedStock = currentStock + entry.getValue();
-                    product.setStockQuantity(updatedStock);
-                    inventoryMovementService.record(product, "ORDER_CANCELLED", entry.getValue(), currentStock, updatedStock,
-                            "ORDER", order.getId(), "Stock restored after order cancellation", null);
-                }
+        if (!order.getStatus().equalsIgnoreCase(newStatus)) {
+            if ("paid".equals(newStatus) || "pending".equals(newStatus)) {
+                return ResponseEntity.badRequest().body("Payment status is recorded separately; this transition is not available.");
             }
-            log.info("Inventory restored for cancelled order orderId={} products={}", order.getId(), quantitiesToRestore.size());
+            if ("shipped".equals(newStatus)) {
+                try { orderLifecycleService.ship(order); }
+                catch (IllegalArgumentException exception) { return ResponseEntity.badRequest().body(exception.getMessage()); }
+            }
+            if ("delivered".equals(newStatus)) {
+                if (!"shipped".equalsIgnoreCase(order.getStatus())) return ResponseEntity.badRequest().body("Only shipped orders can be delivered.");
+                order.setFulfillmentStatus("delivered");
+            }
         }
 
         String previousStatus = order.getStatus();
@@ -363,12 +395,24 @@ public class AdminController {
     @NoArgsConstructor
     @AllArgsConstructor
     public static class ProductRequest {
+        @NotBlank
+        @Size(max = 255)
         private String name;
+        @NotBlank
         private String description;
+        @NotNull
+        @DecimalMin(value = "0.01")
         private BigDecimal price;
+        @NotNull
         private Long categoryId;
+        @NotNull
+        @PositiveOrZero
         private Integer stockQuantity;
+        @NotBlank
+        @Size(max = 500)
         private String imageUrl;
+        @Size(max = 500)
+        private String stockReason;
     }
 
     /**
@@ -378,7 +422,7 @@ public class AdminController {
      */
     @PostMapping("/products")
     @Transactional
-    public ResponseEntity<?> createProduct(@RequestBody ProductRequest request, Authentication authentication) {
+    public ResponseEntity<?> createProduct(@Valid @RequestBody ProductRequest request, Authentication authentication) {
         String validationError = validateProductRequest(request);
         if (validationError != null) return ResponseEntity.badRequest().body(Map.of("error", validationError));
 
@@ -395,10 +439,11 @@ public class AdminController {
         try {
             productRepository.saveAndFlush(product);
             if (product.getStockQuantity() > 0) {
+                inventoryLotService.receive(product.getId(), null, product.getStockQuantity(), null, LocalDateTime.now(), null, "INITIAL_STOCK");
                 inventoryMovementService.record(product, "INITIAL_STOCK", product.getStockQuantity(), 0,
                         product.getStockQuantity(), "PRODUCT", product.getId(), "Initial inventory", actorId(authentication));
             }
-            return ResponseEntity.ok(product);
+            return ResponseEntity.ok(productService.toResponse(product));
         } catch (DataIntegrityViolationException exception) {
             return ResponseEntity.badRequest().body(Map.of("error", "Product data violates a database constraint."));
         }
@@ -412,7 +457,7 @@ public class AdminController {
      */
     @PutMapping("/products/{id}")
     @Transactional
-    public ResponseEntity<?> updateProduct(@PathVariable Long id, @RequestBody ProductRequest request, Authentication authentication) {
+    public ResponseEntity<?> updateProduct(@PathVariable Long id, @Valid @RequestBody ProductRequest request, Authentication authentication) {
         String validationError = validateProductRequest(request);
         if (validationError != null) return ResponseEntity.badRequest().body(Map.of("error", validationError));
 
@@ -421,7 +466,12 @@ public class AdminController {
 
         Product product = productRepository.findByIdForUpdate(id).orElse(null);
         if (product != null) {
+            if (!product.getVariants().isEmpty() && !request.getStockQuantity().equals(product.getStockQuantity())) {
+                return ResponseEntity.badRequest().body(Map.of("error", "Update stock by color variant."));
+            }
             int previousStock = product.getStockQuantity() == null ? 0 : product.getStockQuantity();
+            if (previousStock != request.getStockQuantity() && (request.getStockReason() == null || request.getStockReason().isBlank()))
+                return ResponseEntity.badRequest().body(Map.of("error", "Reason is required when changing stock."));
             product.setName(request.getName().trim());
             product.setDescription(request.getDescription().trim());
             product.setPrice(request.getPrice());
@@ -431,11 +481,14 @@ public class AdminController {
             try {
                 productRepository.saveAndFlush(product);
                 if (previousStock != request.getStockQuantity()) {
+                    int delta = request.getStockQuantity() - previousStock;
+                    if (delta > 0) inventoryLotService.receive(product.getId(), null, delta, null, LocalDateTime.now(), null, "ADMIN_ADJUSTMENT");
+                    else inventoryLotService.removeAvailable(product.getId(), null, -delta);
                     inventoryMovementService.record(product, "ADMIN_ADJUSTMENT", Math.abs(request.getStockQuantity() - previousStock),
                             previousStock, request.getStockQuantity(), "PRODUCT", product.getId(),
-                            "Inventory changed by admin", actorId(authentication));
+                            request.getStockReason().trim(), actorId(authentication));
                 }
-                return ResponseEntity.ok(product);
+                return ResponseEntity.ok(productService.toResponse(product));
             } catch (DataIntegrityViolationException exception) {
                 return ResponseEntity.badRequest().body(Map.of("error", "Product data violates a database constraint."));
             }
@@ -470,6 +523,9 @@ public class AdminController {
     public ResponseEntity<?> deleteProduct(@PathVariable Long id) {
         if (!productRepository.existsById(id)) {
             return ResponseEntity.notFound().build();
+        }
+        if (!productVariantRepository.findByProductIdOrderByIdAsc(id).isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Products with color variants cannot be deleted."));
         }
         wishlistItemRepository.deleteByProductId(id);
         orderItemRepository.unlinkProductFromOrders(id);

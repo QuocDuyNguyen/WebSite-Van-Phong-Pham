@@ -1,6 +1,7 @@
 package com.example.demo.service;
 
 import com.example.demo.entity.Product;
+import com.example.demo.dto.ProductResponse;
 import com.example.demo.exception.ResourceNotFoundException;
 import com.example.demo.repository.ProductRepository;
 import org.junit.jupiter.api.Test;
@@ -34,7 +35,7 @@ class ProductServiceTest {
         when(productRepository.searchFiltered(eq("Studio Tools"), eq("pen"), isNull(), isNull(), eq(false), isNull(), org.mockito.ArgumentMatchers.any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(product(1L, "Pen"))));
 
-        Page<Product> result = service.search(" Studio Tools ", " pen ", -5, 500, "unsafeField", "asc");
+        Page<ProductResponse> result = service.search(" Studio Tools ", " pen ", -5, 500, "unsafeField", "asc");
 
         ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
         verify(productRepository).searchFiltered(eq("Studio Tools"), eq("pen"), isNull(), isNull(), eq(false), isNull(), pageable.capture());
@@ -42,6 +43,7 @@ class ProductServiceTest {
         assertEquals(100, pageable.getValue().getPageSize());
         assertEquals("createdAt: ASC", pageable.getValue().getSort().toString());
         assertEquals(1, result.getTotalElements());
+        assertEquals("Pen", result.getContent().get(0).name());
     }
 
     @Test

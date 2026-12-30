@@ -5,6 +5,7 @@ import { User, Package, Heart, Settings, LogOut, ChevronRight, MapPin, CreditCar
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { validatePayment, maskCardNumber } from '../utils/paymentValidation';
+import { useToast } from '../context/ToastContext';
 
 interface AddressItem {
   id: number;
@@ -28,6 +29,7 @@ const ADDRESS_STORAGE_KEY = 'profileAddresses';
 const PAYMENT_STORAGE_KEY = 'profilePaymentMethods';
 
 export default function Profile() {
+  const { notify } = useToast();
   const { user, logout } = useAuth();
   const [orders, setOrders] = useState<any[]>([]);
   const [wishlist, setWishlist] = useState<any[]>([]);
@@ -95,12 +97,12 @@ export default function Profile() {
         })
       });
       if (res.ok) {
-        alert('Profile updated successfully.');
+        notify('Profile updated successfully.', 'success');
         setIsEditingProfile(false);
-        window.location.reload();
-      }
+        setProfileForm(current => ({ ...current, fullName: profileForm.fullName }));
+      } else notify('Could not update your profile. Please try again.', 'error');
     } catch (error) {
-      console.error(error);
+      notify(error instanceof Error ? error.message : 'Could not connect to the server.', 'error');
     }
   };
 

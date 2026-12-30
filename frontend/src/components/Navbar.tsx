@@ -48,13 +48,13 @@ export default function Navbar() {
     return () => window.removeEventListener('wishlist-updated', fetchWishlistCount);
   }, [user]);
   return (
-    <nav className="fixed top-0 left-0 right-0 z-50 bg-surface/80 backdrop-blur-md border-b border-outline-variant/10">
+    <nav className="fixed top-0 left-0 right-0 z-50 border-b border-outline-variant/50 bg-[#FAF9F6]/95 backdrop-blur-md">
       <div className="mx-auto flex h-20 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
         <div className="flex min-w-0 items-center gap-5 lg:gap-12">
-          <Link to={isStaff ? '/shop' : '/'} className="text-2xl font-bold tracking-tight text-[#1A237E] font-headline">
+          <Link to={isStaff ? '/shop' : '/'} className="text-3xl font-bold tracking-tight text-[#1A237E] font-headline lg:text-4xl">
             Stilo
           </Link>
-          <div className="hidden md:flex items-center gap-8 font-headline tracking-tight font-semibold">
+          <div className="hidden md:flex items-center gap-8 font-headline text-lg tracking-tight font-semibold lg:text-xl">
             {!isStaff && <Link to="/" className="text-on-surface hover:text-primary transition-colors">Home</Link>}
             <Link to="/shop" className="text-on-surface hover:text-primary transition-colors">Shop</Link>
             {!isStaff && <Link to="/about" className="text-on-surface hover:text-primary transition-colors">About Us</Link>}
