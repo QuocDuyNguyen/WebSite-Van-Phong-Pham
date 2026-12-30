@@ -139,9 +139,11 @@ function BookAnimation({ onComplete, onActivate, onCollectionSelect, onCollectio
   const writingMaterial = useRef<THREE.MeshStandardMaterial>(null);
   const { camera, size, invalidate } = useThree();
   const startAt = useRef<number | null>(null);
+  const frameMetrics = useRef<{ last: number; samples: Record<string, number[]>; reported: boolean }>({ last: 0, samples: { signing: [], closing: [] }, reported: false });
   const finished = useRef(sessionStorage.getItem(INTRO_KEY) === 'true');
   const hover = useRef({ active: false, x: 0, y: 0 });
   const kitAnimationStart = useRef<number | null>(null);
+  const lastPageBend = useRef(new WeakMap<THREE.Mesh, number>());
   const collectionHoverTimer = useRef<number | null>(null);
   const pages = useRef<PageRig[]>([]);
   const coverTexture = useMemo(createCoverTexture, []);
@@ -204,6 +206,9 @@ function BookAnimation({ onComplete, onActivate, onCollectionSelect, onCollectio
 
   useFrame((state, delta) => {
     if (!book.current || !coverPivot.current) return;
+    // Demand rendering can resume after a long pause; limit the first step so
+    // pointer interactions and reopening the book do not jump to their target.
+    delta = Math.min(delta, 1 / 30);
     const targetY = (kitOpen ? -0.22 : -0.07) + (hover.current.active ? hover.current.x * 0.06 : 0);
     const targetX = (kitOpen ? -0.72 : 0.025) - (hover.current.active ? hover.current.y * 0.05 : 0);
     book.current.rotation.y = THREE.MathUtils.damp(book.current.rotation.y, targetY, 7, delta);
@@ -237,11 +242,27 @@ function BookAnimation({ onComplete, onActivate, onCollectionSelect, onCollectio
           if (t < 2) invalidate();
         }
       }
-      if (Math.abs(coverPivot.current.rotation.y - targetCover) > 0.002 || Math.abs(book.current.position.x - targetPosition) > 0.002 || Math.abs(book.current.scale.x - targetScale) > 0.002 || (kit.current && Math.abs(kit.current.scale.x - (kitOpen ? 1 : 0)) > 0.002) || Math.abs(book.current.rotation.y - targetY) > 0.002 || Math.abs(book.current.rotation.x - targetX) > 0.002 || (pen.current && (Math.abs(pen.current.position.x - (kitOpen ? 1.55 : 2.35)) > 0.002 || Math.abs(pen.current.position.y - 0.04) > 0.002 || Math.abs(pen.current.rotation.z + Math.PI / 2) > 0.002))) invalidate();
+      if (Math.abs(coverPivot.current.rotation.y - targetCover) > 0.002 || Math.abs(book.current.position.x - targetPosition) > 0.002 || Math.abs(book.current.scale.x - targetScale) > 0.002 || (kit.current && Math.abs(kit.current.scale.x - (kitOpen ? 1 : 0)) > 0.002) || Math.abs(book.current.rotation.y - targetY) > 0.002 || Math.abs(book.current.rotation.x - targetX) > 0.002 || (pen.current && (Math.abs(pen.current.position.x - (kitOpen ? 2.65 : 2.35)) > 0.002 || Math.abs(pen.current.position.y - 0.04) > 0.002 || Math.abs(pen.current.rotation.z + Math.PI / 2) > 0.002))) invalidate();
       return;
     }
     if (startAt.current === null) startAt.current = state.clock.elapsedTime;
     const elapsed = (state.clock.elapsedTime - startAt.current) * 1000;
+    if (new URLSearchParams(window.location.search).has('measureIntro')) {
+      const now = performance.now();
+      const metrics = frameMetrics.current;
+      const frameMs = metrics.last ? now - metrics.last : 0;
+      const phase = elapsed >= 6100 && elapsed < 9000 ? 'signing' : elapsed >= 9000 && elapsed < INTRO_DURATION ? 'closing' : null;
+      if (phase && frameMs > 0) metrics.samples[phase].push(frameMs);
+      metrics.last = now;
+      if (elapsed >= INTRO_DURATION && !metrics.reported) {
+        metrics.reported = true;
+        for (const [name, samples] of Object.entries(metrics.samples)) {
+          const sorted = [...samples].sort((a, b) => a - b);
+          const average = samples.reduce((sum, value) => sum + value, 0) / (samples.length || 1);
+          console.info('[intro-metrics]', name, JSON.stringify({ frames: samples.length, avgMs: Number(average.toFixed(1)), fps: average ? Number((1000 / average).toFixed(1)) : 0, p95Ms: Number((sorted[Math.floor((sorted.length - 1) * 0.95)] || 0).toFixed(1)), maxMs: Number((sorted[sorted.length - 1] || 0).toFixed(1)), over33ms: samples.filter(value => value > 33.3).length }));
+        }
+      }
+    }
     const ease = (value: number) => {
       const p = THREE.MathUtils.clamp(value, 0, 1);
       return p * p * (3 - 2 * p);
@@ -256,65 +277,59 @@ function BookAnimation({ onComplete, onActivate, onCollectionSelect, onCollectio
 
     pages.current.forEach(({ pivot, start, mesh }) => {
       const progress = ease((elapsed - start) / 650);
-      const closing = ease((elapsed - 9000) / 600);
+      const closing = ease((elapsed - 8800) / 600);
       pivot.rotation.y = -Math.PI * progress * (1 - closing);
       pivot.position.z = 0.14 + Math.sin(progress * Math.PI) * 0.06;
       if (mesh) {
         const position = mesh.geometry.attributes.position;
         const bend = Math.sin(progress * Math.PI) * (1 - closing) * 0.42;
-        for (let i = 0; i < position.count; i++) {
-          const u = (position.getX(i) + 1.42) / 2.84;
-          position.setZ(i, Math.sin(u * Math.PI) * bend);
+        if (lastPageBend.current.get(mesh) !== bend) {
+          for (let i = 0; i < position.count; i++) {
+            const u = (position.getX(i) + 1.42) / 2.84;
+            position.setZ(i, Math.sin(u * Math.PI) * bend);
+          }
+          position.needsUpdate = true;
+          mesh.geometry.computeVertexNormals();
+          lastPageBend.current.set(mesh, bend);
         }
-        position.needsUpdate = true;
-        mesh.geometry.computeVertexNormals();
       }
     });
 
     const titleProgress = ease((elapsed - 5200) / 900);
     const signing = THREE.MathUtils.clamp((elapsed - 6800) / 1400, 0, 1);
     if (writingMaterial.current) writingMaterial.current.opacity = titleProgress;
-    if (signing > 0) {
-      const canvas = writingTexture.image as HTMLCanvasElement;
-      const context = canvas.getContext('2d');
-      if (context) {
-        const signature = points[0];
-        const count = Math.min(100, Math.floor(signing * 100));
-        const x = (value: number) => (value / 2.84 + 0.5) * canvas.width;
-        const y = (value: number) => (0.5 - value / 4.42) * canvas.height;
-        context.strokeStyle = '#20266f';
-        context.lineWidth = 6;
-        context.lineCap = 'round';
-        context.lineJoin = 'round';
-        context.beginPath();
-        context.moveTo(x(signature[0].x), y(signature[0].y));
-        for (let i = 1; i <= count; i++) context.lineTo(x(signature[i].x), y(signature[i].y));
-        context.stroke();
-        writingTexture.needsUpdate = true;
-      }
-    }
+    // Reveal existing geometry rather than uploading the entire page texture on every frame.
+    strokeGeometry.setDrawRange(0, Math.min(100, Math.floor(signing * 100)) * 2);
     if (pen.current && titleProgress > 0) {
-      const segment = Math.min(99, Math.floor(signing * 100));
-      const point = signing > 0 ? points[0][segment + 1] : new THREE.Vector3(0.48, 0.55, 0.18);
+      const sample = signing * 100;
+      const segment = Math.min(99, Math.floor(sample));
+      const transition = ease((elapsed - 6100) / 700);
+      const signaturePoint = points[0][segment].clone().lerp(points[0][segment + 1], sample - segment);
+      const point = signing > 0 ? signaturePoint : new THREE.Vector3(mix(0.48, points[0][0].x, transition), mix(0.55, points[0][0].y, transition), 0.18);
       pen.current.visible = true;
       pen.current.rotation.z = -0.32;
       pen.current.position.set(point.x + Math.cos(-0.32) * 1.48, point.y + Math.sin(-0.32) * 1.48, point.z);
-      strokeGeometry.setDrawRange(0, 0);
     }
 
-    const close = ease((elapsed - 9000) / 650);
+    const close = ease((elapsed - 8800) / 650);
     if (stroke.current) stroke.current.visible = close < 0.05;
     if (close > 0) coverPivot.current.rotation.y = -Math.PI * (1 - close);
-    const returnProgress = ease((elapsed - 9650) / 1150);
+    const returnProgress = ease((elapsed - 9450) / 1350);
     if (returnProgress > 0) {
       book.current.position.x = THREE.MathUtils.lerp(0, parkedX, returnProgress);
       book.current.position.z = THREE.MathUtils.lerp(0.45, 0, returnProgress);
       book.current.scale.setScalar(THREE.MathUtils.lerp(1.02, 0.72, returnProgress));
-      if (pen.current) {
-        pen.current.visible = true;
-        pen.current.position.set(THREE.MathUtils.lerp(0.80 + Math.cos(-0.32) * 1.48, 1.42, returnProgress), THREE.MathUtils.lerp(-0.20 + Math.sin(-0.32) * 1.48, -0.18, returnProgress), THREE.MathUtils.lerp(0.17, 0.48, returnProgress));
-        pen.current.rotation.z = THREE.MathUtils.lerp(-0.32, -0.78, returnProgress);
-      }
+    }
+    // Start moving the pen immediately after signing, independently of the cover.
+    if (pen.current && elapsed > 8100) {
+      const penReturn = ease((elapsed - 8100) / (INTRO_DURATION - 8100));
+      const end = points[0][points[0].length - 1];
+      pen.current.position.set(
+        THREE.MathUtils.lerp(end.x + Math.cos(-0.32) * 1.48, 2.35, penReturn),
+        THREE.MathUtils.lerp(end.y + Math.sin(-0.32) * 1.48, 0.04, penReturn),
+        THREE.MathUtils.lerp(end.z, 0.54, penReturn),
+      );
+      pen.current.rotation.z = THREE.MathUtils.lerp(-0.32, -Math.PI / 2, penReturn);
     }
 
     if (elapsed >= INTRO_DURATION && !finished.current) {

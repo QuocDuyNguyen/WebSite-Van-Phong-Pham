@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest(properties = {
     "spring.datasource.url=jdbc:mysql://stilo-codex-test-mysql:3306/stilo_test?useSSL=false&allowPublicKeyRetrieval=true",
-    "spring.datasource.username=root", "spring.datasource.password=stilo-test-only",
+    "spring.datasource.username=root", "spring.datasource.password=${STILO_TEST_DB_PASSWORD:}",
     "spring.jpa.hibernate.ddl-auto=none", "spring.liquibase.enabled=false",
     "spring.security.oauth2.resourceserver.jwt.issuer-uri=",
     "spring.security.oauth2.resourceserver.jwt.jwk-set-uri=https://example.invalid/jwks"
